@@ -20,7 +20,9 @@ export function woerter(text) {
 }
 
 // Gleich klingende Endungen (parlait/parlaient, ami/amis) zählen als richtig gelesen.
+const KURZ = { à: "a", où: "ou", là: "la" };
 function klang(w) {
+  if (KURZ[w]) return KURZ[w];
   if (w.length < 3) return w;
   return w
     .replace(/(aient|ait|ais)$/, "è")
@@ -31,7 +33,9 @@ function klang(w) {
 const gleich = (x, y) => klang(x) === klang(y);
 
 // Liefert je Originalwort, ob es erkannt wurde, dazu die zusätzlichen Wörter.
-export function vergleiche(original, gelesen) {
+// Eigennamen kennt die Spracherkennung oft nicht, sie zählen deshalb immer als richtig.
+export function vergleiche(original, gelesen, namen = []) {
+  const eigen = new Set(namen.flatMap(woerter));
   const a = woerter(original);
   const b = woerter(gelesen);
   const l = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -48,7 +52,8 @@ export function vergleiche(original, gelesen) {
       i++;
       j++;
     } else if (j >= b.length || (i < a.length && l[i + 1][j] >= l[i][j + 1])) {
-      worte.push({ wort: a[i++], ok: false });
+      worte.push({ wort: a[i], ok: eigen.has(a[i]) });
+      i++;
     } else {
       zusaetzlich.push(b[j++]);
     }

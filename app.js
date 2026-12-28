@@ -1,5 +1,6 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
 import { vergleiche, markierungen } from "./vergleich.js";
+import { hoere, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
 
 const $ = (id) => document.getElementById(id);
@@ -67,7 +68,6 @@ let kapitel = [];
 let zurueckZu = null;
 function seite(titel, zurueck, ...inhalt) {
   still();
-  beendeAufnahme();
   $("titel").textContent = titel;
   zurueckZu = zurueck;
   $("zurueck").hidden = !zurueck;
@@ -173,7 +173,7 @@ function uebe(k, karten, frei) {
         feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
       } }, z)));
     const ausgabe = el("div", { "aria-live": "polite" });
-    const form = el("form", { onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, ziel)); } },
+    const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, ziel)); } },
       feld, tasten, el("div", { class: "reihe" },
         el("button", { type: "submit" }, "Prüfen"), knopf("Weiß ich nicht", () => zeige("falsch"), "leise")));
     seite(`Noch ${stapel.length + 1}`, () => auswahl(k),
@@ -254,10 +254,6 @@ function textSeite(k, t) {
     el("div", { class: "karte" }, ...zeilen));
 }
 
-const markiert = (satz, worte) => markierungen(satz, worte).flatMap((m) => [el("span", { class: m.art }, m.text), " "]);
-
-let recorder = null;
-function beendeAufnahme() { if (recorder?.state === "recording") recorder.stop(); }
 
 // Sätze mit den Vokabeln: hören, nachsprechen, prüfen. Lange nicht geübte kommen zuerst.
 function nachsprechen(k) {
@@ -270,68 +266,88 @@ function nachsprechen(k) {
   const auswahlSaetze = alle.sort((a, b) => zuletzt(a) - zuletzt(b)).slice(0, 10)
     .map(({ v, s }) => ({ s, id: v.id, oben: `${v.fr} = ${v.de}`, unten: v.bspDe }));
   sprechen(auswahlSaetze, {
-    zurueck: () => kapitelSeite(k), vorsprechen: true,
+    namen: k.namen, zurueck: () => kapitelSeite(k), vorsprechen: true,
     ergebnis: (satz, prozent) => { stand.saetze[satz.id] = { prozent, tag: tag() }; sichere(); },
     fertig: el("div", { class: "reihe" }, knopf("Noch eine Runde", () => nachsprechen(k)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise")),
   });
 }
 function textLesen(k, t) {
   sprechen(t.zeilen.flatMap((z) => z.saetze.map((s) => ({ s, oben: z.sprecher }))), {
-    zurueck: () => textSeite(k, t),
+    namen: k.namen, zurueck: () => textSeite(k, t),
     gesamt: (prozent) => { stand.texte[t.id] = { prozent, tag: tag() }; sichere(); },
     fertig: el("div", { class: "reihe" }, knopf("Zum Text", () => textSeite(k, t)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise")),
   });
 }
 
-function sprechen(saetze, { zurueck, vorsprechen = false, ergebnis, gesamt, fertig }) {
+let taub = 0;
+const markiert = (satz, worte) => markierungen(satz, worte).flatMap((m) => [el("span", { class: m.art }, m.text), " "]);
+function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesamt, fertig }) {
   const beste = new Array(saetze.length).fill(null);
   const zeige = (i) => {
     if (i >= saetze.length) return ende();
     const satz = saetze[i];
     const { s, oben, unten } = satz;
-    const feld = el("textarea", { lang: "fr", rows: "2", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Diktierter Satz" });
     const aus = el("div", { "aria-live": "polite" });
-    const ton = el("div", {});
-    const pruefen = () => {
-      if (!feld.value.trim()) { aus.replaceChildren(el("p", {}, "Tippe in das Feld, dann auf das Mikrofon der Tastatur, und sprich den Satz.")); return; }
-      const r = vergleiche(s, feld.value);
+    const pruefen = (text) => {
+      const r = vergleiche(s, text, namen);
       const alt = beste[i];
       if (!alt || r.treffer > alt.treffer) beste[i] = { treffer: r.treffer, von: r.worte.length };
       ergebnis?.(satz, Math.round((100 * beste[i].treffer) / beste[i].von));
       const alles = r.treffer === r.worte.length;
       aus.replaceChildren(
-        el("p", { class: `urteil ${alles ? "gut" : "schlecht"}` }, alles ? "Alle Wörter erkannt!" : `${r.treffer} von ${r.worte.length} Wörtern erkannt`),
+        el("p", { class: `urteil ${alles ? "gut" : "schlecht"}` }, alles ? "Super, alle Wörter erkannt!" : `${r.treffer} von ${r.worte.length} Wörtern erkannt`),
         el("p", { lang: "fr" }, ...markiert(s, r.worte)),
-        ...(alles ? [] : [el("p", { class: "klein" }, "Hör dir den Satz an und sprich ihn noch einmal. Manchmal versteht das iPad auch etwas falsch.")]));
+        el("p", { class: "klein" }, "Verstanden: ", el("span", { lang: "fr" }, text)),
+        ...(alles ? [] : [el("p", { class: "klein" }, "Sprich den Satz noch einmal. Manchmal versteht das iPad auch etwas falsch.")]));
     };
-    const aufnahme = knopf("Mich aufnehmen", async () => {
-      if (recorder) return beendeAufnahme();
+
+    // Vor jeder Erkennung muss die Sprachausgabe laufen, sonst bleibt iPadOS 27 ab dem
+    // zweiten Mal taub (WebKit-Fehler 321436). Beim Nachsprechen passt das ohnehin.
+    const start = vorsprechen ? "Hören und nachsprechen" : "Jetzt lesen";
+    const los = knopf(start, () => runde());
+    const gesperrt = [
+      knopf(vorsprechen ? "Nur hören" : "Vorlesen", () => sage(s), "leise"),
+      knopf("Langsam hören", () => { still(); sprich(s, 0.6); }, "leise"),
+    ];
+    const sperre = (an) => [los, ...gesperrt].forEach((k) => { k.disabled = an; });
+    const da = () => los.isConnected;
+    const melde = (...t) => aus.replaceChildren(el("p", { class: "urteil" }, ...t));
+    async function runde() {
+      sperre(true);
       still();
-      try {
-        const strom = await navigator.mediaDevices.getUserMedia({ audio: true });
-        if (!aufnahme.isConnected) return strom.getTracks().forEach((x) => x.stop());
-        const teile = [];
-        recorder = new MediaRecorder(strom);
-        recorder.ondataavailable = (ev) => teile.push(ev.data);
-        recorder.onstop = () => {
-          strom.getTracks().forEach((x) => x.stop());
-          ton.replaceChildren(el("audio", { controls: true, src: URL.createObjectURL(new Blob(teile, { type: recorder.mimeType })) }));
-          recorder = null;
-          aufnahme.textContent = "Nochmal aufnehmen";
-        };
-        recorder.start();
-        aufnahme.textContent = "Aufnahme beenden";
-      } catch { recorder = null; ton.replaceChildren(el("p", {}, "Das Mikrofon ist nicht freigegeben.")); }
-    }, "leise");
+      melde(vorsprechen ? "Hör zu …" : "Gleich geht es los …");
+      const text = vorsprechen ? s : "À toi!";
+      await Promise.race([sprich(text), new Promise((f) => setTimeout(f, 4000 + text.length * 200))]);
+      if (!da()) return;
+      const r = await hoere({
+        bereit: () => da() && melde("Jetzt du! Sprich den Satz."),
+        zwischen: (t) => da() && melde("Ich höre: ", el("span", { lang: "fr" }, t)),
+      });
+      if (!da()) return;
+      sperre(false);
+      los.textContent = "Nochmal";
+      if (r.text) { taub = 0; return pruefen(r.text); }
+      if (r.fehler === "not-allowed" || r.fehler === "service-not-allowed") {
+        aus.replaceChildren(el("p", {}, "Die Spracherkennung ist nicht freigegeben. Erlaube das Mikrofon und schalte auf dem iPad unter Einstellungen > Allgemein > Tastatur die Diktierfunktion ein."));
+      } else {
+        taub++;
+        aus.replaceChildren(el("p", {}, taub < 2 ? "Ich habe nichts gehört. Versuch es noch einmal."
+          : "Das iPad hört gerade nicht zu. Schließe die App ganz und öffne sie neu, oder diktiere unten mit der Tastatur."));
+      }
+      ersatz.open = taub > 1 || Boolean(r.fehler?.includes("not-allowed"));
+    }
+
+    const feld = el("textarea", { lang: "fr", rows: "2", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Diktierter Satz" });
+    const ersatz = el("details", { open: !kannHoeren }, el("summary", {}, "Mit der Tastatur diktieren"),
+      el("p", { class: "klein" }, "Tippe in das Feld, stelle die Tastatur auf Französisch, tippe auf ihr Mikrofon und sprich den Satz."),
+      feld, el("div", { class: "reihe" }, knopf("Prüfen", () => feld.value.trim() && pruefen(feld.value)),
+        knopf("Leeren", () => { feld.value = ""; }, "leise")));
     seite(`Satz ${i + 1} von ${saetze.length}`, zurueck,
       el("div", { class: "karte" }, oben && el("p", { class: "klein" }, oben), el("p", { class: "gross", lang: "fr" }, s),
         unten && el("p", { class: "klein" }, unten),
-        el("div", { class: "reihe" }, knopf(vorsprechen ? "Nochmal hören" : "Vorlesen", () => sage(s), "leise"),
-          knopf("Langsam", () => { still(); sprich(s, 0.6); }, "leise"), aufnahme), ton,
-        el("p", { class: "klein" }, "Tippe in das Feld, stelle die Tastatur auf Französisch, tippe auf ihr Mikrofon und sprich den Satz."),
-        feld, el("div", { class: "reihe" }, knopf("Prüfen", pruefen), knopf("Leeren", () => { feld.value = ""; aus.replaceChildren(); feld.focus(); }, "leise"),
-          knopf(i + 1 < saetze.length ? "Nächster Satz" : "Fertig", () => zeige(i + 1), "leise")), aus));
-    if (vorsprechen) sprich(s);
+        el("div", { class: "reihe" }, kannHoeren && los, ...gesperrt), aus,
+        el("div", { class: "reihe" }, knopf(i + 1 < saetze.length ? "Nächster Satz" : "Fertig", () => zeige(i + 1), "leise")), ersatz));
+    if (vorsprechen && kannHoeren && i > 0) runde();
   };
   const ende = () => {
     const gelesen = beste.filter(Boolean);

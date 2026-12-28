@@ -34,6 +34,7 @@ input[type=text],input[type=password],textarea,select{font:inherit;width:100%;pa
 .satz.aktiv{background:var(--sand)}
 .gross{font-size:28px;line-height:1.4;font-weight:600}
 .fehlt{background:#ffdcd2;text-decoration:underline;border-radius:4px;padding:0 3px}
-audio{width:100%;margin-top:8px}
-form input[type=text]{font-size:32px;height:104px;padding:8px 18px 14px;background:linear-gradient(var(--linie),var(--linie)) 18px calc(100% - 22px)/calc(100% - 36px) 2px no-repeat #fff}
-form input[type=text]::placeholder{font-size:18px;color:var(--leise)}
+.schreiben input[type=text]{font-size:40px;height:208px;padding:64px 20px 24px;background:linear-gradient(var(--linie),var(--linie)) 20px 158px/calc(100% - 40px) 2px no-repeat #fff}
+.schreiben input[type=text]::placeholder{font-size:18px;color:var(--leise)}
+details{margin-top:18px;border-top:1px solid var(--linie);padding-top:12px}
+summary{cursor:pointer;min-height:44px;padding:8px 0;color:var(--leise);font-weight:600}
