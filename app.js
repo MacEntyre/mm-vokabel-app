@@ -2,6 +2,7 @@ import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
 import { vergleiche, markierungen } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
+import { schreibfeld } from "./schrift.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("inhalt");
@@ -28,11 +29,6 @@ function ladeStand() {
 }
 let stand = ladeStand();
 const sichere = () => localStorage.setItem(SCHLUESSEL, JSON.stringify(stand));
-
-// Wer mit dem Stift schreibt, soll nicht jedes Mal die Tastatur sehen.
-let stift = false;
-addEventListener("pointerdown", (ev) => { stift = ev.pointerType === "pen"; }, true);
-const fokus = (feld) => { if (!stift) feld.focus(); };
 
 // ---------- Vorlesen ----------
 const synth = window.speechSynthesis;
@@ -122,6 +118,7 @@ function auswahl(k) {
   const e = stand.einst;
   e.richtung ??= "beide";
   e.anzahl ??= 12;
+  e.eingabe ??= "stift";
   let gewaehlt = new Set((e.gruppen ?? []).filter((g) => gruppen.includes(g)));
   if (!gewaehlt.size) gewaehlt = new Set(gruppen.filter((g) => g !== ZUSATZ));
   const zeichne = () => {
@@ -135,6 +132,9 @@ function auswahl(k) {
     seite("Vokabeln üben", () => kapitelSeite(k),
       el("h3", {}, "Richtung"),
       wahl([["beide", "Beide"], ...Object.entries(RICHTUNGEN)], (w) => e.richtung === w, (w) => { e.richtung = w; }),
+      el("h3", {}, "Antworten"),
+      wahl([["stift", "Mit dem Stift"], ["tastatur", "Mit der Tastatur"]], (w) => e.eingabe === w, (w) => { e.eingabe = w; }),
+      el("p", { class: "klein" }, e.eingabe === "stift" ? "Du schreibst von Hand und vergleichst selbst mit der Lösung." : "Die App prüft, was du tippst."),
       el("h3", {}, "Teile"),
       wahl(gruppen.map((g) => [g, g]), (g) => gewaehlt.has(g), (g) => {
         if (gewaehlt.has(g) && gewaehlt.size > 1) gewaehlt.delete(g); else gewaehlt.add(g);
@@ -168,52 +168,79 @@ function uebe(k, karten, frei) {
     const [frage, ziel] = nachFr ? [c.v.de, "fr"] : [c.v.fr, "de"];
     // Gleiche Frage bei mehreren Einträgen (le temps): jede Bedeutung gilt.
     const gueltig = k.vokabeln.filter((v) => v[nachFr ? "de" : "fr"] === frage).map((v) => v[ziel]);
-    const feld = el("input", { type: "text", lang: ziel, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, placeholder: "Mit dem Stift schreiben oder tippen", "aria-label": "Antwort" });
-    const tasten = nachFr && el("div", { class: "akzente" }, ..."éèêëàâçîïôùûœ".split("").map((z) =>
-      el("button", { type: "button", onpointerdown: (ev) => ev.preventDefault(), onclick: () => {
-        feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
-      } }, z)));
     const ausgabe = el("div", { "aria-live": "polite" });
-    const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, ziel)); } },
-      feld, tasten, el("div", { class: "reihe" },
-        el("button", { type: "submit" }, "Prüfen"), knopf("Weiß ich nicht", () => zeige("falsch"), "leise")));
+    const gut = () => gueltig.join("; ");
+    const weiter = (ok) => {
+      if (c.erster && !frei) {
+        const s = schluessel(c.v, c.r);
+        stand.karten[s] = werte(stand.karten[s], ok);
+        sichere();
+      }
+      if (ok) { geschafft++; if (c.erster) sofort++; }
+      else stapel.splice(Math.min(3, stapel.length), 0, { ...c, erster: false });
+      naechste();
+    };
+    const loesung = () => [el("p", { class: "loesung", lang: ziel }, gut()),
+      ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : [])];
+    const anhoeren = () => knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise");
+    const eingabe = stand.einst.eingabe === "tastatur" ? mitTastatur() : mitStift();
     seite(`Noch ${stapel.length + 1}`, () => auswahl(k),
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
       el("div", { class: "karte" }, el("p", { class: "klein" }, RICHTUNGEN[c.r]),
         el("p", { class: "frage", lang: nachFr ? "de" : "fr" }, frage),
         c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis),
-        !nachFr && el("div", { class: "reihe" }, knopf("Anhören", () => sage(c.v.fr), "leise")), form, ausgabe));
-    fokus(feld);
+        !nachFr && el("div", { class: "reihe" }, knopf("Anhören", () => sage(c.v.fr), "leise")), eingabe.teil, ausgabe));
+    eingabe.start?.();
 
-    function zeige(urteil) {
-      if (feld.disabled) return;
-      feld.disabled = true;
-      form.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-      const text = {
-        richtig: "Richtig!",
-        akzent: "Fast! Achte auf die Akzente.",
-        artikel: "Fast! Achte auf den Artikel.",
-        falsch: feld.value.trim() ? "Noch nicht richtig." : "Kein Problem, schau es dir an.",
-      }[urteil];
-      const weiter = (ok) => {
-        if (c.erster && !frei) {
-          const s = schluessel(c.v, c.r);
-          stand.karten[s] = werte(stand.karten[s], ok);
-          sichere();
-        }
-        if (ok) { geschafft++; if (c.erster) sofort++; }
-        else stapel.splice(Math.min(3, stapel.length), 0, { ...c, erster: false });
-        naechste();
-      };
-      const w = knopf("Weiter", () => weiter(urteil === "richtig"));
-      ausgabe.replaceChildren(
-        el("p", { class: `urteil ${urteil === "richtig" ? "gut" : "schlecht"}` }, text),
-        el("p", { class: "loesung", lang: ziel }, gueltig.join("; ")),
-        ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : []),
-        el("div", { class: "reihe" }, w, knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise"),
-          ...(urteil === "falsch" && !nachFr && feld.value.trim() ? [knopf("Meine Antwort passt auch", () => weiter(true), "leise")] : [])));
-      w.focus();
-      if (nachFr) sage(c.v.fr);
+    // Handschrift: Die Lösung erscheint unter dem Geschriebenen, das Kind vergleicht selbst.
+    function mitStift() {
+      const feld = schreibfeld(() => { zeigen.disabled = feld.leer(); });
+      const zeigen = knopf("Vergleichen", () => aufdecken(true));
+      zeigen.disabled = true;
+      const reihe = el("div", { class: "reihe" }, zeigen, knopf("Letzten Strich weg", feld.zurueck, "leise"),
+        knopf("Alles löschen", feld.loesche, "leise"), knopf("Weiß ich nicht", () => aufdecken(false), "leise"));
+      function aufdecken(geschrieben) {
+        feld.sperre();
+        reihe.remove();
+        ausgabe.replaceChildren(
+          el("p", { class: "klein" }, geschrieben ? "So ist es richtig:" : "Kein Problem, schau es dir an:"), ...loesung(),
+          geschrieben && nachFr ? el("p", { class: "klein" }, "Vergleiche genau: Artikel, Akzente und jeden Buchstaben.") : "",
+          el("div", { class: "reihe" }, ...(geschrieben
+            ? [knopf("Stimmt genau", () => weiter(true), "ja"), knopf("Noch nicht richtig", () => weiter(false), "nein")]
+            : [knopf("Weiter", () => weiter(false))]), anhoeren()));
+        if (nachFr) sage(c.v.fr);
+      }
+      return { teil: el("div", {}, feld.flaeche, reihe) };
+    }
+
+    function mitTastatur() {
+      const feld = el("input", { type: "text", lang: ziel, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Antwort" });
+      const tasten = nachFr && el("div", { class: "akzente" }, ..."éèêëàâçîïôùûœ".split("").map((z) =>
+        el("button", { type: "button", onpointerdown: (ev) => ev.preventDefault(), onclick: () => {
+          feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
+        } }, z)));
+      const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, ziel)); } },
+        feld, tasten, el("div", { class: "reihe" },
+          el("button", { type: "submit" }, "Prüfen"), knopf("Weiß ich nicht", () => zeige("falsch"), "leise")));
+      function zeige(urteil) {
+        if (feld.disabled) return;
+        feld.disabled = true;
+        form.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+        const text = {
+          richtig: "Richtig!",
+          akzent: "Fast! Achte auf die Akzente.",
+          artikel: "Fast! Achte auf den Artikel.",
+          falsch: feld.value.trim() ? "Noch nicht richtig." : "Kein Problem, schau es dir an.",
+        }[urteil];
+        const w = knopf("Weiter", () => weiter(urteil === "richtig"));
+        ausgabe.replaceChildren(
+          el("p", { class: `urteil ${urteil === "richtig" ? "gut" : "schlecht"}` }, text), ...loesung(),
+          el("div", { class: "reihe" }, w, anhoeren(),
+            ...(urteil === "falsch" && !nachFr && feld.value.trim() ? [knopf("Meine Antwort passt auch", () => weiter(true), "leise")] : [])));
+        w.focus();
+        if (nachFr) sage(c.v.fr);
+      }
+      return { teil: form, start: () => feld.focus() };
     }
   };
   const ende = () => seite("Runde geschafft", () => kapitelSeite(k),
