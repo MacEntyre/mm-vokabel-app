@@ -1,4 +1,5 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
+import { ARTEN, artVon, merke, letzteTage } from "./fortschritt.js";
 import { vergleiche, markierungen } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
@@ -23,7 +24,7 @@ function el(name, eig = {}, ...kinder) {
 const knopf = (text, tun, klasse = "") => el("button", { type: "button", class: klasse, onclick: tun }, text);
 
 const SCHLUESSEL = "vokabeln.v1";
-const LEER = () => ({ karten: {}, saetze: {}, texte: {}, einst: {} });
+const LEER = () => ({ karten: {}, saetze: {}, texte: {}, tage: {}, einst: {} });
 function ladeStand() {
   try { return { ...LEER(), ...JSON.parse(localStorage.getItem(SCHLUESSEL)) }; }
   catch { return LEER(); }
@@ -95,7 +96,7 @@ function kapitelSeite(k) {
   };
   seite(k.titel, kapitel.length > 1 ? start : null,
     el("h2", {}, "Vokabeln"), balken("fd"), balken("df"),
-    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze nachsprechen", () => nachsprechen(k)), knopf("Liste ansehen", () => liste(k), "leise")),
+    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze nachsprechen", () => nachsprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
     el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
       const b = stand.texte[t.id];
@@ -111,6 +112,52 @@ function liste(k) {
     el("div", { class: "liste" }, ...k.vokabeln.filter((v) => v.gruppe === g).map((v) =>
       el("button", { type: "button", class: "eintrag", onclick: () => sage(v.fr) },
         el("span", {}, v.fr), el("small", {}, v.de + (v.hinweis ? ` (${v.hinweis})` : "")))))]));
+}
+
+// ---------- Mein Fortschritt ----------
+function fortschritt(k) {
+  const pflicht = k.vokabeln.filter((v) => v.gruppe !== ZUSATZ);
+  const nachArt = Object.fromEntries(ARTEN.map(([a]) => [a, []]));
+  for (const v of pflicht) nachArt[artVon((r) => stand.karten[schluessel(v, r)])].push(v);
+  const sicher = nachArt.sicher.length;
+  const stufen = (v, r) => {
+    const n = stand.karten[schluessel(v, r)]?.stufe ?? 0;
+    return el("span", { class: "stufen", role: "img", "aria-label": `${RICHTUNGEN[r]}: ${n} von ${SITZT} Tagen` },
+      r === "fd" ? "F → D " : "D → F ", el("b", {}, "●".repeat(n) + "○".repeat(SITZT - n)));
+  };
+  const gruppen = [...new Set(pflicht.map((v) => v.gruppe))];
+  const woche = letzteTage(stand.tage);
+  const summe = (f) => woche.reduce((a, t) => a + t[f], 0);
+  const meiste = Math.max(1, ...woche.map((t) => t.geuebt));
+  const wochentag = (t) => new Date(t * 86400000).toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" });
+  seite("Mein Fortschritt", () => kapitelSeite(k),
+    el("div", { class: "karte" },
+      el("p", { class: "frage" }, `${sicher} von ${pflicht.length} Vokabeln kann ich sicher`),
+      el("div", { class: "balken dick" }, ...ARTEN.map(([a]) => el("i", { class: a, style: `width:${(100 * nachArt[a].length) / pflicht.length}%` }))),
+      el("div", { class: "legende" }, ...ARTEN.map(([a, name]) => el("span", { class: a }, `${name}: ${nachArt[a].length}`))),
+      el("p", { class: "klein" }, "Sicher heißt: in beiden Richtungen an drei verschiedenen Tagen gleich beim ersten Versuch richtig. Bei einem Fehler zählt das Wort wieder von vorn.")),
+    el("h3", {}, "Die letzten sieben Tage"),
+    el("div", { class: "woche", "aria-hidden": "true" }, ...woche.map((t) => el("div", {},
+      el("small", {}, t.geuebt ? `${t.richtig}/${t.geuebt}` : ""),
+      el("div", { class: "saeule", style: `height:${(80 * t.geuebt) / meiste}px` }, el("i", { style: `height:${t.geuebt ? (100 * t.richtig) / t.geuebt : 0}%` })),
+      el("small", {}, wochentag(t.tag))))),
+    el("p", { class: "klein" }, summe("geuebt")
+      ? `An ${woche.filter((t) => t.geuebt).length} von 7 Tagen geübt, ${summe("richtig")} von ${summe("geuebt")} Karten gleich beim ersten Versuch richtig.`
+      : "In den letzten sieben Tagen wurde noch nichts gezählt."),
+    el("h3", {}, "Teile"),
+    ...gruppen.map((g) => {
+      const alle = pflicht.filter((v) => v.gruppe === g);
+      const n = alle.filter((v) => nachArt.sicher.includes(v)).length;
+      return el("div", {}, `${g}: ${n} von ${alle.length} sicher`,
+        el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / alle.length}%` })));
+    }),
+    el("h3", {}, "Alle Wörter"),
+    el("p", { class: "klein" }, "Jeder volle Punkt steht für einen Tag, an dem das Wort gleich richtig war."),
+    ...ARTEN.map(([a, name]) => el("details", { open: a === "sicher" && sicher > 0 },
+      el("summary", {}, `${name} (${nachArt[a].length})`),
+      nachArt[a].length ? el("div", { class: "liste" }, ...nachArt[a].map((v) => el("div", { class: "eintrag" },
+        el("span", {}, el("span", { lang: "fr" }, v.fr), el("br"), el("small", {}, v.de)),
+        el("span", {}, stufen(v, "fd"), stufen(v, "df"))))) : el("p", {}, "Hier ist gerade kein Wort."))));
 }
 
 // ---------- Vokabeln üben ----------
@@ -176,6 +223,7 @@ function uebe(k, karten, frei) {
       if (c.erster && !frei) {
         const s = schluessel(c.v, c.r);
         stand.karten[s] = werte(stand.karten[s], ok);
+        stand.tage = merke(stand.tage, ok);
         sichere();
       }
       if (ok) { geschafft++; if (c.erster) sofort++; }
@@ -271,7 +319,7 @@ function uebe(k, karten, frei) {
   const ende = () => seite("Runde geschafft", () => kapitelSeite(k),
     el("div", { class: "karte" }, el("h2", {}, "Geschafft!"),
       el("p", {}, `${sofort} von ${gesamt} wusstest du gleich beim ersten Versuch.`),
-      el("div", { class: "reihe" }, knopf("Noch eine Runde", () => auswahl(k)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise"))));
+      el("div", { class: "reihe" }, knopf("Noch eine Runde", () => auswahl(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Zum Kapitel", () => kapitelSeite(k), "leise"))));
   naechste();
 }
 

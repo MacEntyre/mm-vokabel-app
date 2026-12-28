@@ -40,3 +40,13 @@ input[type=text],input[type=password],textarea,select{font:inherit;width:100%;pa
 details{margin-top:18px;border-top:1px solid var(--linie);padding-top:12px}
 summary{cursor:pointer;min-height:44px;padding:8px 0;color:var(--leise);font-weight:600}
 .hoert::before{content:"";display:inline-block;width:14px;height:14px;border-radius:50%;background:var(--koralle);margin-right:10px}
+.balken.dick{height:22px;border-radius:11px;display:flex}
+.balken i.halb{background:#7dbb95}.balken i.arbeit{background:#f0b93a}.balken i.offen{background:transparent}
+.legende{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 16px;margin:0 0 14px}
+.legende span::before{content:"";display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:8px;background:#dfe8ed}
+.legende .sicher::before{background:var(--gruen)}.legende .halb::before{background:#7dbb95}.legende .arbeit::before{background:#f0b93a}
+.stufen{display:block;white-space:nowrap;font-size:16px;color:var(--leise)}.stufen b{color:var(--gruen);letter-spacing:2px}
+.woche{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;align-items:end;text-align:center;margin-bottom:10px}
+.woche small{font-size:15px;color:var(--leise)}
+.saeule{display:flex;align-items:flex-end;background:#f0b93a;border-radius:5px;overflow:hidden;max-width:48px;margin:0 auto;border-bottom:2px solid var(--linie)}
+.saeule i{display:block;width:100%;background:var(--gruen)}

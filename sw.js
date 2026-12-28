@@ -1,6 +1,6 @@
 // Zuerst das Netz, damit neue Kapitel sofort erscheinen; ohne Netz aus dem Speicher.
 const SPEICHER = "vokabeln-1";
-const HUELLE = ["./", "index.html", "style.css", "app.js", "abfrage.js", "vergleich.js", "hoeren.js", "schrift.js", "lesen.js", "schriftleser.js", "zuordnung.js", "erkenner.js", "merkmale.js", "ort/ort.wasm.min.mjs", "ort/ort-wasm-simd-threaded.mjs", "tresor.js", "manifest.webmanifest", "icon.png"];
+const HUELLE = ["./", "index.html", "style.css", "app.js", "abfrage.js", "fortschritt.js", "vergleich.js", "hoeren.js", "schrift.js", "lesen.js", "schriftleser.js", "zuordnung.js", "erkenner.js", "merkmale.js", "ort/ort.wasm.min.mjs", "ort/ort-wasm-simd-threaded.mjs", "tresor.js", "manifest.webmanifest", "icon.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(HUELLE)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
