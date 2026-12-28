@@ -1,5 +1,7 @@
 // Entscheidet, ob das Geschriebene zur erwarteten Lösung passt. Das Modell liefert je
 // Bildspalte Wahrscheinlichkeiten für jedes Zeichen (CTC, Zeichen 0 = leer).
+import { formen } from "./abfrage.js";
+
 const logadd = (a, b) => {
   if (a < b) [a, b] = [b, a];
   return b === -Infinity ? a : a + Math.log1p(Math.exp(b - a));
@@ -62,12 +64,7 @@ const TAUSCH = [[/^un /, "le "], [/^une /, "la "], [/^le /, "un "], [/^la /, "un
 export function schreibweisen(eintraege) {
   const aus = new Set();
   for (const teil of eintraege.flatMap((e) => e.split(";"))) {
-    const formen = /^[^/]+ \S+\/\S+ [^/]*/.test(teil.trim()) && !/^un /.test(teil.trim())
-      ? [teil.replace(/(\S+)\/(\S+)/g, "$1"), teil.replace(/(\S+)\/(\S+)/g, "$2")]
-      : /^\s*\S+\/\S+ /.test(teil) && !/^\s*un /.test(teil)
-        ? [teil.replace(/(\S+)\/(\S+)/g, "$1"), teil.replace(/(\S+)\/(\S+)/g, "$2")]
-        : teil.split("/");
-    for (const f of formen) for (const k of [f.replace(/[()]/g, ""), f.replace(/\([^)]*\)/g, "")]) {
+    for (const f of formen(teil.trim())) for (const k of [f.replace(/[()]/g, ""), f.replace(/\([^)]*\)/g, "")]) {
       const grund = k.replace(/Ç/g, "C").replace(/’/g, "'").replace(/…/g, " ").replace(/\s+/g, " ").trim();
       if (!grund) continue;
       const ohneEnde = grund.replace(/\s*[.!?]+$/, "");
@@ -75,6 +72,7 @@ export function schreibweisen(eintraege) {
       mehr.push(ohneEnde.replace(/\b(qc|qn)\b/g, "").replace(/\s+/g, " ").trim(),
         ohneEnde.replace(/\bqc\b/g, "quelque chose").replace(/\bqn\b/g, "quelqu'un"));
       for (const [von, nach] of TAUSCH) if (von.test(ohneEnde)) mehr.push(ohneEnde.replace(von, nach).replace(/^(le|la) (?=[aeiouhéêâîôœ])/i, "l'"));
+      mehr.push(...mehr.map((m) => m.replace(/œ/g, "oe")));
       for (const m of mehr) if (m) beide(m).forEach((x) => aus.add(x));
     }
   }

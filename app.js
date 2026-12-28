@@ -61,7 +61,7 @@ function sprich(text, tempo) {
     if (!synth) return fertig(false);
     const gesprochen = text
       .replace(/\bMme\b/g, "Madame").replace(/\bM\. /g, "Monsieur ")
-      .replace(/\bqc\b/g, "quelque chose").replace(/\bqn\b/g, "quelqu'un")
+      .replace(/(\S+)\(e\)/g, "$1, $1e").replace(/\bqc\b/g, "quelque chose").replace(/\bqn\b/g, "quelqu'un")
       .replace(/\//g, ", ").replace(/[«»]/g, "");
     aeusserung = new SpeechSynthesisUtterance(gesprochen);
     const alle = stimmen();
@@ -95,7 +95,9 @@ $("einst").onclick = () => kapitel.length && einstellungen();
 function start() {
   if (kapitel.length === 1) return kapitelSeite(kapitel[0]);
   seite("Vokabeln", null, el("h2", {}, "Welches Kapitel?"),
-    el("div", { class: "liste" }, ...kapitel.map((k) => knopf(k.titel, () => kapitelSeite(k), "eintrag"))));
+    el("div", { class: "liste" }, ...kapitel.map((k) =>
+      el("button", { type: "button", class: "eintrag", onclick: () => kapitelSeite(k) }, el("span", {}, k.titel),
+        el("small", {}, `${k.vokabeln.filter(sitzt).length} von ${k.vokabeln.length} sitzen`)))));
 }
 
 // Abgefragt wird nur Deutsch → Französisch. „df“ bleibt im Schlüssel, damit der alte Lernstand gilt.
@@ -109,7 +111,7 @@ function kapitelSeite(k) {
     el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${k.vokabeln.length} sitzen`,
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / k.vokabeln.length}%` }))),
     el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze nachsprechen", () => nachsprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
-    el("h3", {}, "Texte"),
+    k.texte.length > 0 && el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
       const b = stand.texte[t.id];
       return el("button", { type: "button", class: "eintrag", onclick: () => textSeite(k, t) },
@@ -216,7 +218,7 @@ function auswahl(k) {
   const gruppen = [...new Set(k.vokabeln.map((v) => v.gruppe))];
   const e = stand.einst;
   e.anzahl ??= 12;
-  let gewaehlt = new Set((e.gruppen ?? []).filter((g) => gruppen.includes(g)));
+  let gewaehlt = new Set((e.teile?.[k.id] ?? []).filter((g) => gruppen.includes(g)));
   if (!gewaehlt.size) gewaehlt = new Set(gruppen);
   const zeichne = () => {
     ladeSchrift().catch(() => {});
@@ -230,7 +232,7 @@ function auswahl(k) {
       el("h3", {}, "Teile"),
       wahl(gruppen.map((g) => [g, g]), (g) => gewaehlt.has(g), (g) => {
         if (gewaehlt.has(g) && gewaehlt.size > 1) gewaehlt.delete(g); else gewaehlt.add(g);
-        e.gruppen = [...gewaehlt];
+        e.teile = { ...e.teile, [k.id]: [...gewaehlt] }; // je Kapitel, die Teile heißen überall gleich
       }),
       el("h3", {}, "Karten pro Runde"),
       wahl([[8, "8"], [12, "12"], [20, "20"]], (w) => e.anzahl === w, (w) => { e.anzahl = w; }),
@@ -400,7 +402,7 @@ function textSeite(k, t) {
 
 // Sätze mit den Vokabeln: hören, nachsprechen, prüfen. Lange nicht geübte kommen zuerst.
 function nachsprechen(k) {
-  const gruppen = (stand.einst.gruppen ?? []).filter((g) => k.vokabeln.some((v) => v.gruppe === g));
+  const gruppen = (stand.einst.teile?.[k.id] ?? []).filter((g) => k.vokabeln.some((v) => v.gruppe === g));
   const dabei = (v) => !gruppen.length || gruppen.includes(v.gruppe);
   const gesehen = new Set();
   const alle = k.vokabeln.filter(dabei).map((v) => ({ v, s: v.bspFr ?? v.satz }))

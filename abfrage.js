@@ -15,16 +15,19 @@ export function normal(s) {
 
 const ohnePlatz = (s) => s.replace(PLATZHALTER, " ").replace(/\s+/g, " ").trim();
 
+// "bon/bonne" und "le meilleur/la meilleure" sind je zwei ganze Formen,
+// "aussi bon/bonne que" wechselt nur ein Wort mitten im Ausdruck.
+export function formen(teil) {
+  const mitten = /\s\S+\/\S+\s/.test(` ${teil} `) && !/^\S+\/\S+$/.test(teil) && !/\/(une?|la|les?|des|eine?|der|die|das) /.test(teil);
+  if (!mitten) return teil.split("/");
+  return ["$1", "$2"].map((n) => teil.replace(/([^\s()/]+)\/([^\s()/]+)/g, n));
+}
+
 // "a; b" sind Alternativen, "x/y" sind Formen, "(…)" darf fehlen.
 export function loesungen(eintrag) {
   const aus = new Set();
   for (const teil of eintrag.split(";").map((t) => t.trim())) {
-    const formen = [teil];
-    if (/\s\S+\/\S+\s/.test(` ${teil} `) && !/^\S+\/\S+$/.test(teil) && !/^(un|ein) .+\/(une|eine) /.test(teil)) {
-      // Formen mitten im Satz: "Er/Sie hat …", "ihm/ihr"
-      formen.push(teil.replace(/(\S+)\/(\S+)/g, "$1"), teil.replace(/(\S+)\/(\S+)/g, "$2"));
-    } else if (teil.includes("/")) formen.push(...teil.split("/"));
-    for (const f of formen) {
+    for (const f of [teil, ...formen(teil)]) {
       aus.add(normal(f.replace(/[()]/g, "")));
       aus.add(normal(f.replace(/\([^)]*\)/g, "")));
     }
