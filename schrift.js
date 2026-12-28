@@ -1,4 +1,4 @@
-// Schreibfeld für den Stift. Die Striche bleiben stehen, nichts wird in Text umgewandelt.
+// Schreibfeld für den Stift. Die Striche prüft danach lesen.js.
 export function schreibfeld(beiAenderung) {
   const flaeche = document.createElement("canvas");
   flaeche.className = "schreibflaeche";
@@ -64,6 +64,7 @@ export function schreibfeld(beiAenderung) {
 
   return {
     flaeche,
+    striche: () => striche.map((s) => s.map(({ x, y }) => ({ x, y }))),
     leer: () => !striche.length,
     zurueck: () => { striche.pop(); zeichne(); beiAenderung?.(); },
     loesche: () => { striche = []; zeichne(); beiAenderung?.(); },

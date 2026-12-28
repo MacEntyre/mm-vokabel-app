@@ -3,6 +3,7 @@ import { vergleiche, markierungen } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
 import { schreibfeld } from "./schrift.js";
+import { ladeSchrift, liesSchrift } from "./lesen.js";
 
 const $ = (id) => document.getElementById(id);
 const main = $("inhalt");
@@ -122,6 +123,7 @@ function auswahl(k) {
   let gewaehlt = new Set((e.gruppen ?? []).filter((g) => gruppen.includes(g)));
   if (!gewaehlt.size) gewaehlt = new Set(gruppen.filter((g) => g !== ZUSATZ));
   const zeichne = () => {
+    if (e.eingabe === "stift") ladeSchrift().catch(() => {});
     const wahl = (werteListe, ist, setze) => el("div", { class: "wahl" }, ...werteListe.map(([w, t]) =>
       el("button", { type: "button", "aria-pressed": String(ist(w)), onclick: () => { setze(w); sichere(); zeichne(); } }, t)));
     const richtungen = e.richtung === "beide" ? ["fd", "df"] : [e.richtung];
@@ -134,7 +136,7 @@ function auswahl(k) {
       wahl([["beide", "Beide"], ...Object.entries(RICHTUNGEN)], (w) => e.richtung === w, (w) => { e.richtung = w; }),
       el("h3", {}, "Antworten"),
       wahl([["stift", "Mit dem Stift"], ["tastatur", "Mit der Tastatur"]], (w) => e.eingabe === w, (w) => { e.eingabe = w; }),
-      el("p", { class: "klein" }, e.eingabe === "stift" ? "Du schreibst von Hand und vergleichst selbst mit der Lösung." : "Die App prüft, was du tippst."),
+      el("p", { class: "klein" }, e.eingabe === "stift" ? "Die App liest und prüft, was du auf Französisch schreibst. Deutsche Antworten tippst du." : "Die App prüft, was du tippst."),
       el("h3", {}, "Teile"),
       wahl(gruppen.map((g) => [g, g]), (g) => gewaehlt.has(g), (g) => {
         if (gewaehlt.has(g) && gewaehlt.size > 1) gewaehlt.delete(g); else gewaehlt.add(g);
@@ -183,7 +185,8 @@ function uebe(k, karten, frei) {
     const loesung = () => [el("p", { class: "loesung", lang: ziel }, gut()),
       ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : [])];
     const anhoeren = () => knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise");
-    const eingabe = stand.einst.eingabe === "tastatur" ? mitTastatur() : mitStift();
+    // Das Handschriftmodell kann nur Französisch, deutsche Antworten werden getippt.
+    const eingabe = stand.einst.eingabe === "tastatur" || !nachFr ? mitTastatur() : mitStift();
     seite(`Noch ${stapel.length + 1}`, () => auswahl(k),
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
       el("div", { class: "karte" }, el("p", { class: "klein" }, RICHTUNGEN[c.r]),
@@ -192,25 +195,48 @@ function uebe(k, karten, frei) {
         !nachFr && el("div", { class: "reihe" }, knopf("Anhören", () => sage(c.v.fr), "leise")), eingabe.teil, ausgabe));
     eingabe.start?.();
 
-    // Handschrift: Die Lösung erscheint unter dem Geschriebenen, das Kind vergleicht selbst.
+    // Liest die App das Geschriebene nicht sicher als richtig, verrät sie die Lösung nicht:
+    // einmal neu schreiben, danach zählt nur noch das Getippte.
     function mitStift() {
-      const feld = schreibfeld(() => { zeigen.disabled = feld.leer(); });
-      const zeigen = knopf("Vergleichen", () => aufdecken(true));
-      zeigen.disabled = true;
-      const reihe = el("div", { class: "reihe" }, zeigen, knopf("Letzten Strich weg", feld.zurueck, "leise"),
-        knopf("Alles löschen", feld.loesche, "leise"), knopf("Weiß ich nicht", () => aufdecken(false), "leise"));
-      function aufdecken(geschrieben) {
-        feld.sperre();
-        reihe.remove();
-        ausgabe.replaceChildren(
-          el("p", { class: "klein" }, geschrieben ? "So ist es richtig:" : "Kein Problem, schau es dir an:"), ...loesung(),
-          geschrieben && nachFr ? el("p", { class: "klein" }, "Vergleiche genau: Artikel, Akzente und jeden Buchstaben.") : "",
-          el("div", { class: "reihe" }, ...(geschrieben
-            ? [knopf("Stimmt genau", () => weiter(true), "ja"), knopf("Noch nicht richtig", () => weiter(false), "nein")]
-            : [knopf("Weiter", () => weiter(false))]), anhoeren()));
+      const teil = el("div", {});
+      const aufloesen = (ok) => {
+        teil.querySelectorAll("button").forEach((b) => b.remove());
+        ausgabe.replaceChildren(el("p", { class: `urteil ${ok ? "gut" : ""}` }, ok ? "Richtig!" : "Schau es dir an:"), ...loesung(),
+          el("div", { class: "reihe" }, knopf("Weiter", () => weiter(ok)), anhoeren()));
         if (nachFr) sage(c.v.fr);
-      }
-      return { teil: el("div", {}, feld.flaeche, reihe) };
+      };
+      const tippen = (hinweis) => {
+        const t = mitTastatur();
+        teil.replaceChildren(t.teil);
+        ausgabe.replaceChildren(el("p", {}, hinweis));
+        t.start();
+      };
+      const schreiben = (versuch) => {
+        const feld = schreibfeld(() => { fertig.disabled = feld.leer(); });
+        const fertig = knopf("Prüfen", async () => {
+          feld.sperre();
+          reihe.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+          ausgabe.replaceChildren(el("p", { class: "urteil" }, "Ich lese …"));
+          let e;
+          try { e = await liesSchrift(feld.striche(), gueltig); }
+          catch { return teil.isConnected && tippen("Die Handschrift lässt sich gerade nicht prüfen. Bitte tippe die Antwort."); }
+          if (!teil.isConnected) return;
+          if (e.ok) return aufloesen(true);
+          if (versuch > 1) return tippen(`Ich lese „${e.text}“ und bin nicht sicher, ob das stimmt. Bitte tippe die Antwort.`);
+          reihe.remove();
+          ausgabe.replaceChildren(
+            el("p", {}, "Ich lese: ", el("b", { lang: ziel }, `„${e.text}“`)),
+            el("p", {}, "Das erkenne ich nicht sicher als richtig. Prüfe Artikel, Akzente und jeden Buchstaben."),
+            el("div", { class: "reihe" }, knopf("Nochmal schreiben", () => { ausgabe.replaceChildren(); schreiben(2); }),
+              knopf("Lieber tippen", () => tippen("Tippe die Antwort."), "leise"), knopf("Lösung zeigen", () => aufloesen(false), "leise")));
+        });
+        fertig.disabled = true;
+        const reihe = el("div", { class: "reihe" }, fertig, knopf("Letzten Strich weg", feld.zurueck, "leise"),
+          knopf("Alles löschen", feld.loesche, "leise"), knopf("Weiß ich nicht", () => aufloesen(false), "leise"));
+        teil.replaceChildren(feld.flaeche, reihe);
+      };
+      schreiben(1);
+      return { teil };
     }
 
     function mitTastatur() {
@@ -235,8 +261,7 @@ function uebe(k, karten, frei) {
         const w = knopf("Weiter", () => weiter(urteil === "richtig"));
         ausgabe.replaceChildren(
           el("p", { class: `urteil ${urteil === "richtig" ? "gut" : "schlecht"}` }, text), ...loesung(),
-          el("div", { class: "reihe" }, w, anhoeren(),
-            ...(urteil === "falsch" && !nachFr && feld.value.trim() ? [knopf("Meine Antwort passt auch", () => weiter(true), "leise")] : [])));
+          el("div", { class: "reihe" }, w, anhoeren()));
         w.focus();
         if (nachFr) sage(c.v.fr);
       }
