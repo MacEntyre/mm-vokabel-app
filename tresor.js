@@ -20,3 +20,18 @@ export async function oeffne(paket, passwort) {
   const klar = await crypto.subtle.decrypt({ name: "AES-GCM", iv: vonB64(paket.iv) }, k, vonB64(paket.inhalt));
   return JSON.parse(new TextDecoder().decode(klar));
 }
+
+// Für große Dateien: ein Schlüssel für alle Teile, der iv steht vor dem Inhalt.
+export const neuesSalz = () => zuB64(crypto.getRandomValues(new Uint8Array(16)));
+export const teilSchluessel = (passwort, salz) => schluessel(passwort, vonB64(salz), RUNDEN);
+export async function verschliesseTeil(bytes, k) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const c = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, bytes));
+  const aus = new Uint8Array(12 + c.length);
+  aus.set(iv);
+  aus.set(c, 12);
+  return aus;
+}
+export async function oeffneTeil(bytes, k) {
+  return new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytes.subarray(0, 12) }, k, bytes.subarray(12)));
+}

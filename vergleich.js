@@ -2,7 +2,10 @@
 // Schreibweisen, die ein Diktat oft anders ausgibt als das Buch.
 const GLEICH = {
   m: "monsieur", mme: "madame", km: "kilomètres",
-  2: "deux", 20: "vingt", 24: "vingt quatre", 2000: "deux mille",
+  qn: "quelqu'un", qc: "quelque chose",
+  1: "un", 2: "deux", 3: "trois", 4: "quatre", 5: "cinq", 6: "six", 7: "sept", 8: "huit", 9: "neuf", 10: "dix",
+  11: "onze", 12: "douze", 13: "treize", 14: "quatorze", 15: "quinze", 16: "seize",
+  20: "vingt", 24: "vingt quatre", 2000: "deux mille",
 };
 
 export function woerter(text) {
@@ -16,7 +19,7 @@ export function woerter(text) {
     .replace(/'/g, "' ")
     .split(/\s+/)
     .filter((w) => w && w !== "'")
-    .flatMap((w) => (GLEICH[w] ?? w).split(" "));
+    .flatMap((w) => (GLEICH[w] ?? w).replace(/'(?=.)/g, "' ").split(" "));
 }
 
 // Gleich klingende Endungen (parlait/parlaient, ami/amis) zählen als richtig gelesen.
@@ -25,12 +28,23 @@ function klang(w) {
   if (KURZ[w]) return KURZ[w];
   if (w.length < 3) return w;
   return w
+    .replace(/^é/, "e")
     .replace(/(aient|ait|ais)$/, "è")
     .replace(/(ées|ée|és|er|ez)$/, "é")
     .replace(/[sx]$/, "");
 }
 
-const gleich = (x, y) => klang(x) === klang(y);
+const gleich = (x, y) => klang(x) === klang(y) || (Math.min(x.length, y.length) >= 5 && fastGleich(x, y));
+
+// Bei langen Wörtern darf ein Buchstabe abweichen, so genau hört die Erkennung nicht.
+function fastGleich(x, y) {
+  if (Math.abs(x.length - y.length) > 1) return false;
+  let v = 0;
+  while (v < x.length && x[v] === y[v]) v++;
+  let h = 0;
+  while (h < Math.min(x.length, y.length) - v && x[x.length - 1 - h] === y[y.length - 1 - h]) h++;
+  return Math.max(x.length, y.length) - v - h <= 1;
+}
 
 // Liefert je Originalwort, ob es erkannt wurde, dazu die zusätzlichen Wörter.
 // Eigennamen kennt die Spracherkennung oft nicht, sie zählen deshalb immer als richtig.

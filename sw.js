@@ -1,10 +1,12 @@
 // Zuerst das Netz, damit neue Kapitel sofort erscheinen; ohne Netz aus dem Speicher.
 const SPEICHER = "vokabeln-1";
-const HUELLE = ["./", "index.html", "style.css", "app.js", "abfrage.js", "vergleich.js", "hoeren.js", "tresor.js", "manifest.webmanifest", "icon.png"];
+const HUELLE = ["./", "index.html", "style.css", "app.js", "abfrage.js", "vergleich.js", "hoeren.js", "erkenner.js", "merkmale.js", "ort/ort.wasm.min.mjs", "ort/ort-wasm-simd-threaded.mjs", "tresor.js", "manifest.webmanifest", "icon.png"];
 self.addEventListener("install", (e) => e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(HUELLE)).then(() => self.skipWaiting())));
 self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  if (e.request.url.includes("/modell/")) return; // verwaltet erkenner.js selbst
+
   e.respondWith((async () => {
     const c = await caches.open(SPEICHER);
     try {

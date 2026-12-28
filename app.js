@@ -1,6 +1,6 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
 import { vergleiche, markierungen } from "./vergleich.js";
-import { hoere, kannHoeren } from "./hoeren.js";
+import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
 
 const $ = (id) => document.getElementById(id);
@@ -68,6 +68,7 @@ let kapitel = [];
 let zurueckZu = null;
 function seite(titel, zurueck, ...inhalt) {
   still();
+  beende();
   $("titel").textContent = titel;
   zurueckZu = zurueck;
   $("zurueck").hidden = !zurueck;
@@ -279,7 +280,6 @@ function textLesen(k, t) {
   });
 }
 
-let taub = 0;
 const markiert = (satz, worte) => markierungen(satz, worte).flatMap((m) => [el("span", { class: m.art }, m.text), " "]);
 function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesamt, fertig }) {
   const beste = new Array(saetze.length).fill(null);
@@ -301,10 +301,7 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
         ...(alles ? [] : [el("p", { class: "klein" }, "Sprich den Satz noch einmal. Manchmal versteht das iPad auch etwas falsch.")]));
     };
 
-    // Vor jeder Erkennung muss die Sprachausgabe laufen, sonst bleibt iPadOS 27 ab dem
-    // zweiten Mal taub (WebKit-Fehler 321436). Beim Nachsprechen passt das ohnehin.
-    const start = vorsprechen ? "Hören und nachsprechen" : "Jetzt lesen";
-    const los = knopf(start, () => runde());
+    const los = knopf(vorsprechen ? "Hören und nachsprechen" : "Jetzt lesen", () => { weckeTon(); runde(); });
     const gesperrt = [
       knopf(vorsprechen ? "Nur hören" : "Vorlesen", () => sage(s), "leise"),
       knopf("Langsam hören", () => { still(); sprich(s, 0.6); }, "leise"),
@@ -315,26 +312,35 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
     async function runde() {
       sperre(true);
       still();
-      melde(vorsprechen ? "Hör zu …" : "Gleich geht es los …");
-      const text = vorsprechen ? s : "À toi!";
-      await Promise.race([sprich(text), new Promise((f) => setTimeout(f, 4000 + text.length * 200))]);
+      try {
+        await ladeModell(localStorage.getItem(PASS), (p) => da() && melde(`Spracherkennung wird geladen … ${p} %`));
+      } catch (e) {
+        if (!da()) return;
+        sperre(false);
+        ersatz.open = true;
+        return aus.replaceChildren(el("p", {}, "Die Spracherkennung konnte nicht geladen werden. Ist das iPad online?"), el("p", { class: "klein" }, e.message));
+      }
       if (!da()) return;
+      if (vorsprechen) {
+        melde("Hör zu …");
+        await Promise.race([sprich(s), new Promise((f) => setTimeout(f, 4000 + s.length * 200))]);
+        if (!da()) return;
+      }
       const r = await hoere({
-        bereit: () => da() && melde("Jetzt du! Sprich den Satz."),
-        zwischen: (t) => da() && melde("Ich höre: ", el("span", { lang: "fr" }, t)),
+        bereit: () => (da() ? aus.replaceChildren(el("p", { class: "urteil hoert" }, "Jetzt du! Ich höre zu."), el("div", { class: "reihe" }, knopf("Fertig gesprochen", beende))) : beende()),
+        rechnet: () => da() && melde("Einen Moment …"),
       });
       if (!da()) return;
       sperre(false);
       los.textContent = "Nochmal";
-      if (r.text) { taub = 0; return pruefen(r.text); }
-      if (r.fehler === "not-allowed" || r.fehler === "service-not-allowed") {
-        aus.replaceChildren(el("p", {}, "Die Spracherkennung ist nicht freigegeben. Erlaube das Mikrofon und schalte auf dem iPad unter Einstellungen > Allgemein > Tastatur die Diktierfunktion ein."));
-      } else {
-        taub++;
-        aus.replaceChildren(el("p", {}, taub < 2 ? "Ich habe nichts gehört. Versuch es noch einmal."
-          : "Das iPad hört gerade nicht zu. Schließe die App ganz und öffne sie neu, oder diktiere unten mit der Tastatur."));
-      }
-      ersatz.open = taub > 1 || Boolean(r.fehler?.includes("not-allowed"));
+      if (r.text) return pruefen(r.text);
+      const text = {
+        mikrofon: "Das Mikrofon ist nicht freigegeben. Bitte erlaube es und versuch es noch einmal.",
+        stumm: "Ich habe nichts gehört. Versuch es noch einmal und sprich etwas lauter.",
+        technik: "Das hat nicht geklappt. Versuch es noch einmal, oder diktiere unten mit der Tastatur.",
+      }[r.fehler];
+      aus.replaceChildren(el("p", {}, text), r.meldung ? el("p", { class: "klein" }, r.meldung) : "");
+      if (r.fehler !== "stumm") ersatz.open = true;
     }
 
     const feld = el("textarea", { lang: "fr", rows: "2", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Diktierter Satz" });
@@ -347,7 +353,12 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
         unten && el("p", { class: "klein" }, unten),
         el("div", { class: "reihe" }, kannHoeren && los, ...gesperrt), aus,
         el("div", { class: "reihe" }, knopf(i + 1 < saetze.length ? "Nächster Satz" : "Fertig", () => zeige(i + 1), "leise")), ersatz));
-    if (vorsprechen && kannHoeren && i > 0) runde();
+    if (kannHoeren && !modellBereit()) {
+      modellGespeichert().then((ja) => {
+        if (!ja && da() && !aus.childNodes.length) aus.append(el("p", { class: "klein" }, "Beim ersten Mal lädt die App die Spracherkennung (rund 150 MB). Am besten im WLAN."));
+      });
+    }
+    if (vorsprechen && kannHoeren && i > 0 && modellBereit()) { weckeTon(); runde(); }
   };
   const ende = () => {
     const gelesen = beste.filter(Boolean);
