@@ -82,20 +82,18 @@ function start() {
     el("div", { class: "liste" }, ...kapitel.map((k) => knopf(k.titel, () => kapitelSeite(k), "eintrag"))));
 }
 
-const RICHTUNGEN = { fd: "Französisch → Deutsch", df: "Deutsch → Französisch" };
-const schluessel = (v, r) => `${v.id}:${r}`;
-const sitzt = (v, r) => (stand.karten[schluessel(v, r)]?.stufe ?? 0) >= SITZT;
+// Abgefragt wird nur Deutsch → Französisch. „df“ bleibt im Schlüssel, damit der alte Lernstand gilt.
+const schluessel = (v) => `${v.id}:df`;
+const karteVon = (v) => stand.karten[schluessel(v)];
+const sitzt = (v) => (karteVon(v)?.stufe ?? 0) >= SITZT;
 const ZUSATZ = "Zusatz";
 
 function kapitelSeite(k) {
   const pflicht = k.vokabeln.filter((v) => v.gruppe !== ZUSATZ);
-  const balken = (r) => {
-    const n = pflicht.filter((v) => sitzt(v, r)).length;
-    return el("div", {}, `${RICHTUNGEN[r]}: ${n} von ${pflicht.length} sitzen`,
-      el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / pflicht.length}%` })));
-  };
+  const n = pflicht.filter(sitzt).length;
   seite(k.titel, kapitel.length > 1 ? start : null,
-    el("h2", {}, "Vokabeln"), balken("fd"), balken("df"),
+    el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${pflicht.length} sitzen`,
+      el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / pflicht.length}%` }))),
     el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze nachsprechen", () => nachsprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
     el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
@@ -118,12 +116,11 @@ function liste(k) {
 function fortschritt(k) {
   const pflicht = k.vokabeln.filter((v) => v.gruppe !== ZUSATZ);
   const nachArt = Object.fromEntries(ARTEN.map(([a]) => [a, []]));
-  for (const v of pflicht) nachArt[artVon((r) => stand.karten[schluessel(v, r)])].push(v);
+  for (const v of pflicht) nachArt[artVon(karteVon(v))].push(v);
   const sicher = nachArt.sicher.length;
-  const stufen = (v, r) => {
-    const n = stand.karten[schluessel(v, r)]?.stufe ?? 0;
-    return el("span", { class: "stufen", role: "img", "aria-label": `${RICHTUNGEN[r]}: ${n} von ${SITZT} Tagen` },
-      r === "fd" ? "F → D " : "D → F ", el("b", {}, "●".repeat(n) + "○".repeat(SITZT - n)));
+  const stufen = (v) => {
+    const n = karteVon(v)?.stufe ?? 0;
+    return el("span", { class: "stufen", role: "img", "aria-label": `${n} von ${SITZT} Tagen` }, "●".repeat(n) + "○".repeat(SITZT - n));
   };
   const saetze = satzStand(pflicht, stand.saetze);
   const geuebt = saetze.filter((s) => s.beste != null).sort((a, b) => a.beste - b.beste);
@@ -138,7 +135,7 @@ function fortschritt(k) {
       el("p", { class: "frage" }, `${sicher} von ${pflicht.length} Vokabeln kann ich sicher`),
       el("div", { class: "balken dick" }, ...ARTEN.map(([a]) => el("i", { class: a, style: `width:${(100 * nachArt[a].length) / pflicht.length}%` }))),
       el("div", { class: "legende" }, ...ARTEN.map(([a, name]) => el("span", { class: a }, `${name}: ${nachArt[a].length}`))),
-      el("p", { class: "klein" }, "Sicher heißt: in beiden Richtungen an drei verschiedenen Tagen gleich beim ersten Versuch richtig. Bei einem Fehler zählt das Wort wieder von vorn.")),
+      el("p", { class: "klein" }, "Sicher heißt: vom Deutschen ins Französische an drei verschiedenen Tagen gleich beim ersten Versuch richtig. Bei einem Fehler zählt das Wort wieder von vorn.")),
     el("h3", {}, "Die letzten sieben Tage"),
     el("div", { class: "woche", "aria-hidden": "true" }, ...woche.map((t) => el("div", {},
       el("small", {}, t.geuebt ? `${t.richtig}/${t.geuebt}` : ""),
@@ -168,14 +165,13 @@ function fortschritt(k) {
       el("summary", {}, `${name} (${nachArt[a].length})`),
       nachArt[a].length ? el("div", { class: "liste" }, ...nachArt[a].map((v) => el("div", { class: "eintrag" },
         el("span", {}, el("span", { lang: "fr" }, v.fr), el("br"), el("small", {}, v.de)),
-        el("span", {}, stufen(v, "fd"), stufen(v, "df"))))) : el("p", {}, "Hier ist gerade kein Wort."))));
+        stufen(v)))) : el("p", {}, "Hier ist gerade kein Wort."))));
 }
 
 // ---------- Vokabeln üben ----------
 function auswahl(k) {
   const gruppen = [...new Set(k.vokabeln.map((v) => v.gruppe))];
   const e = stand.einst;
-  e.richtung ??= "beide";
   e.anzahl ??= 12;
   e.eingabe ??= "stift";
   let gewaehlt = new Set((e.gruppen ?? []).filter((g) => gruppen.includes(g)));
@@ -184,17 +180,14 @@ function auswahl(k) {
     if (e.eingabe === "stift") ladeSchrift().catch(() => {});
     const wahl = (werteListe, ist, setze) => el("div", { class: "wahl" }, ...werteListe.map(([w, t]) =>
       el("button", { type: "button", "aria-pressed": String(ist(w)), onclick: () => { setze(w); sichere(); zeichne(); } }, t)));
-    const richtungen = e.richtung === "beide" ? ["fd", "df"] : [e.richtung];
-    const karten = k.vokabeln.filter((v) => gewaehlt.has(v.gruppe)).flatMap((v) => richtungen.map((r) => ({ v, r })));
-    const lies = (c) => stand.karten[schluessel(c.v, c.r)];
+    const karten = k.vokabeln.filter((v) => gewaehlt.has(v.gruppe)).map((v) => ({ v }));
+    const lies = (c) => karteVon(c.v);
     const dran = runde(karten, lies, e.anzahl);
     const los = (wahlKarten, frei) => uebe(k, wahlKarten, frei);
     seite("Vokabeln üben", () => kapitelSeite(k),
-      el("h3", {}, "Richtung"),
-      wahl([["beide", "Beide"], ...Object.entries(RICHTUNGEN)], (w) => e.richtung === w, (w) => { e.richtung = w; }),
       el("h3", {}, "Antworten"),
       wahl([["stift", "Mit dem Stift"], ["tastatur", "Mit der Tastatur"]], (w) => e.eingabe === w, (w) => { e.eingabe = w; }),
-      el("p", { class: "klein" }, e.eingabe === "stift" ? "Die App liest und prüft, was du auf Französisch schreibst. Deutsche Antworten tippst du." : "Die App prüft, was du tippst."),
+      el("p", { class: "klein" }, e.eingabe === "stift" ? "Die App liest deine Handschrift und prüft sie." : "Die App prüft, was du tippst."),
       el("h3", {}, "Teile"),
       wahl(gruppen.map((g) => [g, g]), (g) => gewaehlt.has(g), (g) => {
         if (gewaehlt.has(g) && gewaehlt.size > 1) gewaehlt.delete(g); else gewaehlt.add(g);
@@ -224,15 +217,14 @@ function uebe(k, karten, frei) {
   const naechste = () => {
     if (!stapel.length) return ende();
     const c = stapel.shift();
-    const nachFr = c.r === "df";
-    const [frage, ziel] = nachFr ? [c.v.de, "fr"] : [c.v.fr, "de"];
-    // Gleiche Frage bei mehreren Einträgen (le temps): jede Bedeutung gilt.
-    const gueltig = k.vokabeln.filter((v) => v[nachFr ? "de" : "fr"] === frage).map((v) => v[ziel]);
+    const frage = c.v.de;
+    // Gleiche Frage bei mehreren Einträgen (die Zeit): jede Vokabel gilt.
+    const gueltig = k.vokabeln.filter((v) => v.de === frage).map((v) => v.fr);
     const ausgabe = el("div", { "aria-live": "polite" });
     const gut = () => gueltig.join("; ");
     const weiter = (ok) => {
       if (c.erster && !frei) {
-        const s = schluessel(c.v, c.r);
+        const s = schluessel(c.v);
         stand.karten[s] = werte(stand.karten[s], ok);
         stand.tage = merke(stand.tage, ok);
         sichere();
@@ -241,17 +233,15 @@ function uebe(k, karten, frei) {
       else stapel.splice(Math.min(3, stapel.length), 0, { ...c, erster: false });
       naechste();
     };
-    const loesung = () => [el("p", { class: "loesung", lang: ziel }, gut()),
+    const loesung = () => [el("p", { class: "loesung", lang: "fr" }, gut()),
       ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : [])];
     const anhoeren = () => knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise");
-    // Das Handschriftmodell kann nur Französisch, deutsche Antworten werden getippt.
-    const eingabe = stand.einst.eingabe === "tastatur" || !nachFr ? mitTastatur() : mitStift();
+    const eingabe = stand.einst.eingabe === "tastatur" ? mitTastatur() : mitStift();
     seite(`Noch ${stapel.length + 1}`, () => auswahl(k),
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
-      el("div", { class: "karte" }, el("p", { class: "klein" }, RICHTUNGEN[c.r]),
-        el("p", { class: "frage", lang: nachFr ? "de" : "fr" }, frage),
-        c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis),
-        !nachFr && el("div", { class: "reihe" }, knopf("Anhören", () => sage(c.v.fr), "leise")), eingabe.teil, ausgabe));
+      el("div", { class: "karte" }, el("p", { class: "klein" }, "Auf Französisch"),
+        el("p", { class: "frage", lang: "de" }, frage),
+        c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis), eingabe.teil, ausgabe));
     eingabe.start?.();
 
     // Liest die App das Geschriebene nicht sicher als richtig, verrät sie die Lösung nicht:
@@ -262,7 +252,7 @@ function uebe(k, karten, frei) {
         teil.querySelectorAll("button").forEach((b) => b.remove());
         ausgabe.replaceChildren(el("p", { class: `urteil ${ok ? "gut" : ""}` }, ok ? "Richtig!" : "Schau es dir an:"), ...loesung(),
           el("div", { class: "reihe" }, knopf("Weiter", () => weiter(ok)), anhoeren()));
-        if (nachFr) sage(c.v.fr);
+        sage(c.v.fr);
       };
       const tippen = (hinweis) => {
         const t = mitTastatur();
@@ -284,7 +274,7 @@ function uebe(k, karten, frei) {
           if (versuch > 1) return tippen(`Ich lese „${e.text}“ und bin nicht sicher, ob das stimmt. Bitte tippe die Antwort.`);
           reihe.remove();
           ausgabe.replaceChildren(
-            el("p", {}, "Ich lese: ", el("b", { lang: ziel }, `„${e.text}“`)),
+            el("p", {}, "Ich lese: ", el("b", { lang: "fr" }, `„${e.text}“`)),
             el("p", {}, "Das erkenne ich nicht sicher als richtig. Prüfe Artikel, Akzente und jeden Buchstaben."),
             el("div", { class: "reihe" }, knopf("Nochmal schreiben", () => { ausgabe.replaceChildren(); schreiben(2); }),
               knopf("Lieber tippen", () => tippen("Tippe die Antwort."), "leise"), knopf("Lösung zeigen", () => aufloesen(false), "leise")));
@@ -299,12 +289,12 @@ function uebe(k, karten, frei) {
     }
 
     function mitTastatur() {
-      const feld = el("input", { type: "text", lang: ziel, autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Antwort" });
-      const tasten = nachFr && el("div", { class: "akzente" }, ..."éèêëàâçîïôùûœ".split("").map((z) =>
+      const feld = el("input", { type: "text", lang: "fr", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Antwort" });
+      const tasten = el("div", { class: "akzente" }, ..."éèêëàâçîïôùûœ".split("").map((z) =>
         el("button", { type: "button", onpointerdown: (ev) => ev.preventDefault(), onclick: () => {
           feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
         } }, z)));
-      const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, ziel)); } },
+      const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, "fr")); } },
         feld, tasten, el("div", { class: "reihe" },
           el("button", { type: "submit" }, "Prüfen"), knopf("Weiß ich nicht", () => zeige("falsch"), "leise")));
       function zeige(urteil) {
@@ -322,7 +312,7 @@ function uebe(k, karten, frei) {
           el("p", { class: `urteil ${urteil === "richtig" ? "gut" : "schlecht"}` }, text), ...loesung(),
           el("div", { class: "reihe" }, w, anhoeren()));
         w.focus();
-        if (nachFr) sage(c.v.fr);
+        sage(c.v.fr);
       }
       return { teil: form, start: () => feld.focus() };
     }

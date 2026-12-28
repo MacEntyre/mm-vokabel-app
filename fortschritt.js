@@ -3,18 +3,15 @@ import { SITZT, tag } from "./abfrage.js";
 
 export const ARTEN = [
   ["sicher", "Das kann ich sicher"],
-  ["halb", "Sicher in einer Richtung"],
-  ["arbeit", "Daran arbeite ich"],
+  ["halb", "Auf gutem Weg"],
+  ["arbeit", "Noch unsicher"],
   ["offen", "Noch nicht geübt"],
 ];
 
-// karte(richtung) liefert den gespeicherten Stand oder undefined.
 export function artVon(karte) {
-  const beide = [karte("fd"), karte("df")];
-  const sicher = beide.filter((s) => (s?.stufe ?? 0) >= SITZT).length;
-  if (sicher === 2) return "sicher";
-  if (sicher === 1) return "halb";
-  return beide.some(Boolean) ? "arbeit" : "offen";
+  if (!karte) return "offen";
+  if (karte.stufe >= SITZT) return "sicher";
+  return karte.stufe > 0 ? "halb" : "arbeit";
 }
 
 // Zählt nur erste Versuche, die auch für den Lernstand gelten.
