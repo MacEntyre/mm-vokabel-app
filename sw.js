@@ -8,7 +8,7 @@ self.addEventListener("fetch", (e) => {
   e.respondWith((async () => {
     const c = await caches.open(SPEICHER);
     try {
-      const a = await fetch(e.request);
+      const a = await fetch(e.request, { cache: "no-cache" });
       if (a.ok) await c.put(e.request, a.clone());
       return a;
     } catch (fehler) {

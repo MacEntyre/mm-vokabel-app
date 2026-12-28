@@ -1,5 +1,5 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
-import { vergleiche } from "./vergleich.js";
+import { vergleiche, markierungen } from "./vergleich.js";
 import { oeffne } from "./tresor.js";
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +36,7 @@ const stimmen = () => (synth?.getVoices() ?? [])
 let lauf = 0;
 let aeusserung; // Referenz halten, sonst bleiben Ereignisse in Safari teils aus
 function still() { lauf++; synth?.cancel(); }
-function sprich(text) {
+function sprich(text, tempo) {
   return new Promise((fertig) => {
     if (!synth) return fertig(false);
     const gesprochen = text
@@ -48,7 +48,7 @@ function sprich(text) {
     const v = alle.find((s) => s.voiceURI === stand.einst.stimme) ?? alle[0];
     if (v) aeusserung.voice = v;
     aeusserung.lang = v?.lang ?? "fr-FR";
-    aeusserung.rate = stand.einst.tempo ?? 0.9;
+    aeusserung.rate = tempo ?? stand.einst.tempo ?? 0.9;
     aeusserung.onend = () => fertig(true);
     aeusserung.onerror = () => fertig(false);
     synth.speak(aeusserung);
@@ -242,10 +242,49 @@ function textSeite(k, t) {
     ...[[0.6, "Langsam"], [0.9, "Normal"], [1.1, "Schnell"]].map(([w, n]) => el("option", { value: String(w), selected: (stand.einst.tempo ?? 0.9) === w }, n)));
   seite(t.titel, () => kapitelSeite(k), el("h2", { lang: "fr" }, t.titel),
     el("div", { class: "reihe" }, an, knopf("Stopp", () => { still(); spans.forEach((s) => s.classList.remove("aktiv")); }, "leise"),
-      knopf("Selbst lesen", () => selbstLesen(k, t), "leise")),
+      knopf("Selbst lesen", () => selbstLesen(k, t), "leise"), knopf("Diktat schreiben", () => diktat(k, t), "leise")),
     el("label", {}, "Tempo ", tempo),
     el("p", { class: "klein" }, "Tippe auf einen Satz, um nur diesen zu hören."),
     el("div", { class: "karte" }, ...zeilen));
+}
+
+const markiert = (satz, worte) => markierungen(satz, worte).flatMap((m) => [el("span", { class: m.art }, m.text), " "]);
+
+function diktat(k, t) {
+  const saetze = t.zeilen.flatMap((z) => z.saetze.map((s) => ({ s, wer: z.sprecher })));
+  let geprueft = 0;
+  let fehlerfrei = 0;
+  const zeige = (i) => {
+    if (i >= saetze.length) return ende();
+    const { s, wer } = saetze[i];
+    let erster = true;
+    const feld = el("textarea", { class: "schreibfeld", lang: "fr", rows: "4", autocapitalize: "off", autocomplete: "off", autocorrect: "off", spellcheck: false, "aria-label": "Schreibfeld für das Diktat" });
+    const aus = el("div", { "aria-live": "polite" });
+    const hoeren = (tempo) => { still(); sprich(s, tempo); };
+    const pruefen = () => {
+      if (!feld.value.trim()) { aus.replaceChildren(el("p", {}, "Schreib zuerst den Satz in das Feld.")); return; }
+      const r = vergleiche(s, feld.value, true);
+      const gut = r.treffer === r.worte.length && !r.zusaetzlich.length;
+      if (erster) { geprueft++; if (gut) fehlerfrei++; erster = false; }
+      aus.replaceChildren(
+        el("p", { class: `urteil ${gut ? "gut" : "schlecht"}` }, gut ? "Fehlerfrei!" : `${r.treffer} von ${r.worte.length} Wörtern richtig geschrieben`),
+        el("p", { class: "gross", lang: "fr" }, ...markiert(s, r.worte)),
+        ...(r.worte.some((w) => w.akzent) ? [el("p", { class: "klein" }, "Gelb heißt: Nur der Akzent stimmt nicht.")] : []),
+        ...(r.zusaetzlich.length ? [el("p", {}, "Steht nicht im Satz: ", el("span", { lang: "fr" }, r.zusaetzlich.join(", ")))] : []));
+    };
+    seite(`Diktat, Satz ${i + 1} von ${saetze.length}`, () => textSeite(k, t),
+      el("div", { class: "karte" }, wer && el("p", { class: "klein" }, wer),
+        el("div", { class: "reihe" }, knopf("Satz anhören", () => hoeren()), knopf("Langsam", () => hoeren(0.6), "leise")),
+        el("p", { class: "klein" }, "Schreib den Satz mit dem Stift in das Feld. Groß- und Kleinschreibung und Satzzeichen werden nicht geprüft."),
+        feld,
+        el("div", { class: "reihe" }, knopf("Prüfen", pruefen), knopf("Leeren", () => { feld.value = ""; aus.replaceChildren(); }, "leise"),
+          knopf(i + 1 < saetze.length ? "Nächster Satz" : "Fertig", () => zeige(i + 1), "leise")), aus));
+    sprich(s);
+  };
+  const ende = () => seite("Diktat geschafft", () => kapitelSeite(k), el("div", { class: "karte" }, el("h2", {}, "Fertig!"),
+    el("p", {}, geprueft ? `${fehlerfrei} von ${geprueft} geprüften Sätzen waren gleich beim ersten Mal fehlerfrei.` : "Du hast keinen Satz prüfen lassen."),
+    el("div", { class: "reihe" }, knopf("Zum Text", () => textSeite(k, t)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise"))));
+  zeige(0);
 }
 
 let recorder = null;
@@ -268,7 +307,7 @@ function selbstLesen(k, t) {
       const alles = r.treffer === r.worte.length;
       aus.replaceChildren(
         el("p", { class: `urteil ${alles ? "gut" : "schlecht"}` }, alles ? "Alle Wörter erkannt!" : `${r.treffer} von ${r.worte.length} Wörtern erkannt`),
-        el("p", { lang: "fr" }, ...r.worte.flatMap((w) => [el("span", { class: w.ok ? "" : "fehlt" }, w.wort), w.wort.endsWith("'") ? "" : " "])),
+        el("p", { lang: "fr" }, ...markiert(s, r.worte)),
         ...(alles ? [] : [el("p", { class: "klein" }, "Hör dir den Satz an und lies ihn noch einmal. Manchmal versteht das iPad auch etwas falsch.")]));
     };
     const aufnahme = knopf("Mich aufnehmen", async () => {
