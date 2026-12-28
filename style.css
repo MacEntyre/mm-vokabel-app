@@ -50,3 +50,4 @@ summary{cursor:pointer;min-height:44px;padding:8px 0;color:var(--leise);font-wei
 .woche small{font-size:15px;color:var(--leise)}
 .saeule{display:flex;align-items:flex-end;background:#f0b93a;border-radius:5px;overflow:hidden;max-width:48px;margin:0 auto;border-bottom:2px solid var(--linie)}
 .saeule i{display:block;width:100%;background:var(--gruen)}
+.pause{margin:0;text-align:center;color:var(--leise);font-size:16px}.dauer{white-space:nowrap}

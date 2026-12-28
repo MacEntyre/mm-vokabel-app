@@ -14,16 +14,40 @@ export function artVon(karte) {
   return karte.stufe > 0 ? "halb" : "arbeit";
 }
 
-// Zählt nur erste Versuche, die auch für den Lernstand gelten.
-export function merke(tage, richtig, heute = tag()) {
-  const t = tage[heute] ?? { geuebt: 0, richtig: 0 };
-  return { ...tage, [heute]: { geuebt: t.geuebt + 1, richtig: t.richtig + (richtig ? 1 : 0) } };
+// Tagesprotokoll. geuebt und richtig zählen nur erste Versuche, die auch für den Lernstand
+// gelten; nochmal sind Wiederholungen, saetze gesprochene Sätze, sek die Übungszeit.
+const LEERER_TAG = { geuebt: 0, richtig: 0, nochmal: 0, saetze: 0, sek: 0 };
+export function merke(tage, dazu, heute = tag()) {
+  const t = { ...LEERER_TAG, ...tage[heute] };
+  for (const [was, n] of Object.entries(dazu)) t[was] += n;
+  return { ...tage, [heute]: t };
+}
+
+// Sekunden zwischen zwei Eingaben. Längere Lücken zählen nicht, dann wurde nicht geübt.
+export const PAUSE_AB = 60;
+export const uebungszeit = (vorher, jetzt) => {
+  const sek = (jetzt - vorher) / 1000;
+  return sek > 0 && sek <= PAUSE_AB ? sek : 0;
+};
+
+// Neueste zuerst: { tag, … } für Übungstage, { pause: n } für n Tage ohne Übung dazwischen.
+export function protokoll(tage, heute = tag()) {
+  const aus = [];
+  let naechster = heute + 1;
+  for (const t of Object.keys(tage).map(Number).sort((a, b) => b - a)) {
+    // Der heutige Tag ist noch nicht vorbei und gilt nicht als Pause.
+    const pause = naechster - t - 1 - (naechster > heute ? 1 : 0);
+    if (pause > 0) aus.push({ pause });
+    aus.push({ tag: t, ...LEERER_TAG, ...tage[t] });
+    naechster = t;
+  }
+  return aus;
 }
 
 export function letzteTage(tage, anzahl = 7, heute = tag()) {
   return Array.from({ length: anzahl }, (_, i) => {
     const t = heute - anzahl + 1 + i;
-    return { tag: t, geuebt: 0, richtig: 0, ...tage[t] };
+    return { tag: t, ...LEERER_TAG, ...tage[t] };
   });
 }
 

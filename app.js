@@ -1,5 +1,5 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
-import { ARTEN, artVon, merke, letzteTage, merkeSatz, satzStand } from "./fortschritt.js";
+import { ARTEN, artVon, merke, letzteTage, protokoll, uebungszeit, merkeSatz, satzStand } from "./fortschritt.js";
 import { vergleiche, markierungen } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
@@ -31,6 +31,21 @@ function ladeStand() {
 }
 let stand = ladeStand();
 const sichere = () => localStorage.setItem(SCHLUESSEL, JSON.stringify(stand));
+
+// ---------- Übungszeit ----------
+// Gemessen wird nur auf Übungsseiten und nur, solange dort etwas getippt, geschrieben oder gesprochen wird.
+let uebt = false;
+let letzteEingabe = 0;
+function regung() {
+  const jetzt = Date.now();
+  if (uebt) {
+    if (jetzt - letzteEingabe < 5000) return; // nicht bei jedem Strich speichern
+    const sek = uebungszeit(letzteEingabe, jetzt);
+    if (sek) { stand.tage = merke(stand.tage, { sek: Math.round(sek) }); sichere(); }
+  }
+  letzteEingabe = jetzt;
+}
+for (const art of ["pointerdown", "keydown"]) document.addEventListener(art, regung, true);
 
 // ---------- Vorlesen ----------
 const synth = window.speechSynthesis;
@@ -67,6 +82,7 @@ let zurueckZu = null;
 function seite(titel, zurueck, ...inhalt) {
   still();
   beende();
+  uebt = false;
   $("titel").textContent = titel;
   zurueckZu = zurueck;
   $("zurueck").hidden = !zurueck;
@@ -141,6 +157,7 @@ function fortschritt(k) {
     el("p", { class: "klein" }, summe("geuebt")
       ? `An ${woche.filter((t) => t.geuebt).length} von 7 Tagen geübt, ${summe("richtig")} von ${summe("geuebt")} Karten gleich beim ersten Versuch richtig.`
       : "In den letzten sieben Tagen wurde noch nichts gezählt."),
+    el("div", { class: "reihe" }, knopf("Übungsprotokoll", () => protokollSeite(k), "leise")),
     el("h3", {}, "Teile"),
     ...gruppen.map((g) => {
       const alle = k.vokabeln.filter((v) => v.gruppe === g);
@@ -163,6 +180,35 @@ function fortschritt(k) {
       nachArt[a].length ? el("div", { class: "liste" }, ...nachArt[a].map((v) => el("div", { class: "eintrag" },
         el("span", {}, el("span", { lang: "fr" }, v.fr), el("br"), el("small", {}, v.de)),
         stufen(v)))) : el("p", {}, "Hier ist gerade kein Wort."))));
+}
+
+const dauer = (sek) => {
+  const min = Math.round(sek / 60);
+  if (min < 1) return "unter 1 Min.";
+  return min < 60 ? `${min} Min.` : `${Math.floor(min / 60)} Std. ${min % 60} Min.`;
+};
+const anzahl = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+function protokollSeite(k) {
+  const eintraege = protokoll(stand.tage);
+  const summe = (tage) => `${anzahl(tage.length, "Tag", "Tage")}, ${dauer(tage.reduce((a, t) => a + t.sek, 0))}`;
+  const alle = eintraege.filter((t) => t.tag);
+  const datum = (t) => new Date(t * 86400000).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+  const was = (t) => [
+    t.geuebt && `${anzahl(t.geuebt, "Vokabel", "Vokabeln")}, ${t.richtig} gleich richtig`,
+    t.nochmal && anzahl(t.nochmal, "Wiederholung", "Wiederholungen"),
+    t.saetze && `${anzahl(t.saetze, "Satz", "Sätze")} gesprochen`,
+  ].filter(Boolean);
+  seite("Übungsprotokoll", () => fortschritt(k),
+    alle.length ? el("div", { class: "karte" },
+      el("p", {}, el("b", {}, "Letzte 7 Tage: "), summe(alle.filter((t) => t.tag > tag() - 7))),
+      el("p", {}, el("b", {}, "Insgesamt: "), summe(alle)))
+      : el("p", {}, "Hier steht nach der ersten Übung, wann und wie viel geübt wurde."),
+    el("div", { class: "liste" }, ...eintraege.map((t) => (t.pause
+      ? el("p", { class: "pause" }, `${anzahl(t.pause, "Tag", "Tage")} nicht geübt`)
+      : el("div", { class: "eintrag" },
+        el("span", {}, datum(t.tag), ...(was(t).length ? was(t) : ["nichts beantwortet"]).flatMap((z) => [el("br"), el("small", {}, z)])),
+        el("b", { class: "dauer" }, dauer(t.sek)))))),
+    el("p", { class: "klein" }, "Die Zeit läuft nur beim Üben. Passiert länger als eine Minute nichts, zählt diese Pause nicht mit. Vorlesen lassen zählt nicht."));
 }
 
 // ---------- Vokabeln üben ----------
@@ -223,9 +269,9 @@ function uebe(k, karten, frei) {
       if (c.erster && !frei) {
         const s = schluessel(c.v);
         stand.karten[s] = werte(stand.karten[s], ok);
-        stand.tage = merke(stand.tage, ok);
-        sichere();
-      }
+        stand.tage = merke(stand.tage, { geuebt: 1, richtig: ok ? 1 : 0 });
+      } else stand.tage = merke(stand.tage, { nochmal: 1 });
+      sichere();
       if (ok) { geschafft++; if (c.erster) sofort++; }
       else stapel.splice(Math.min(3, stapel.length), 0, { ...c, erster: false });
       naechste();
@@ -239,6 +285,7 @@ function uebe(k, karten, frei) {
       el("div", { class: "karte" }, el("p", { class: "klein" }, "Auf Französisch"),
         el("p", { class: "frage", lang: "de" }, frage),
         c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis), eingabe.teil, ausgabe));
+    uebt = true;
     eingabe.start?.();
 
     // Liest die App das Geschriebene nicht sicher als richtig, verrät sie die Lösung nicht:
@@ -390,6 +437,8 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
       const r = vergleiche(s, text, namen);
       const alt = beste[i];
       if (!alt || r.treffer > alt.treffer) beste[i] = { treffer: r.treffer, von: r.worte.length };
+      regung();
+      if (!alt) { stand.tage = merke(stand.tage, { saetze: 1 }); sichere(); }
       ergebnis?.(satz, Math.round((100 * beste[i].treffer) / beste[i].von));
       const alles = r.treffer === r.worte.length;
       aus.replaceChildren(
@@ -451,6 +500,7 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
         unten && el("p", { class: "klein" }, unten),
         el("div", { class: "reihe" }, kannHoeren && los, ...gesperrt), aus,
         el("div", { class: "reihe" }, knopf(i + 1 < saetze.length ? "Nächster Satz" : "Fertig", () => zeige(i + 1), "leise")), ersatz));
+    uebt = true;
     if (kannHoeren && !modellBereit()) {
       modellGespeichert().then((ja) => {
         if (!ja && da() && !aus.childNodes.length) aus.append(el("p", { class: "klein" }, "Beim ersten Mal lädt die App die Spracherkennung (rund 150 MB). Am besten im WLAN."));
