@@ -29,3 +29,22 @@ export function letzteTage(tage, anzahl = 7, heute = tag()) {
     return { tag: t, geuebt: 0, richtig: 0, ...tage[t] };
   });
 }
+
+// Behält neben dem letzten auch das beste Ergebnis eines Satzes.
+export function merkeSatz(alt, prozent, heute = tag()) {
+  return { prozent, beste: Math.max(prozent, alt?.beste ?? alt?.prozent ?? 0), tag: heute };
+}
+
+// Mehrere Vokabeln können denselben Satz haben: Er zählt einmal, mit seinem besten Ergebnis.
+export function satzStand(vokabeln, staende) {
+  const aus = new Map();
+  for (const v of vokabeln) {
+    const satz = v.bspFr ?? v.satz;
+    if (!satz) continue;
+    const s = staende[v.id];
+    const bisher = aus.get(satz) ?? null;
+    const beste = s && (s.beste ?? s.prozent);
+    aus.set(satz, s ? Math.max(bisher ?? 0, beste) : bisher);
+  }
+  return [...aus].map(([satz, beste]) => ({ satz, beste }));
+}

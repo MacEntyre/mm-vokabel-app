@@ -1,5 +1,5 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
-import { ARTEN, artVon, merke, letzteTage } from "./fortschritt.js";
+import { ARTEN, artVon, merke, letzteTage, merkeSatz, satzStand } from "./fortschritt.js";
 import { vergleiche, markierungen } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
@@ -125,6 +125,9 @@ function fortschritt(k) {
     return el("span", { class: "stufen", role: "img", "aria-label": `${RICHTUNGEN[r]}: ${n} von ${SITZT} Tagen` },
       r === "fd" ? "F → D " : "D → F ", el("b", {}, "●".repeat(n) + "○".repeat(SITZT - n)));
   };
+  const saetze = satzStand(pflicht, stand.saetze);
+  const geuebt = saetze.filter((s) => s.beste != null).sort((a, b) => a.beste - b.beste);
+  const ganz = geuebt.filter((s) => s.beste === 100).length;
   const gruppen = [...new Set(pflicht.map((v) => v.gruppe))];
   const woche = letzteTage(stand.tage);
   const summe = (f) => woche.reduce((a, t) => a + t[f], 0);
@@ -151,6 +154,14 @@ function fortschritt(k) {
       return el("div", {}, `${g}: ${n} von ${alle.length} sicher`,
         el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / alle.length}%` })));
     }),
+    el("h3", {}, "Sätze nachgesprochen"),
+    el("p", {}, `${geuebt.length} von ${saetze.length} Sätzen nachgesprochen, ${ganz} davon vollständig erkannt`),
+    el("div", { class: "balken dick" }, el("i", { class: "sicher", style: `width:${(100 * ganz) / saetze.length}%` }),
+      el("i", { class: "arbeit", style: `width:${(100 * (geuebt.length - ganz)) / saetze.length}%` })),
+    el("p", { class: "klein" }, "Es zählt das beste Ergebnis. Die Sätze zählen nicht für „Das kann ich sicher“, weil sie vorgelesen werden."),
+    geuebt.length > 0 && el("details", {}, el("summary", {}, `Nachgesprochene Sätze (${geuebt.length})`),
+      el("div", { class: "liste" }, ...geuebt.map((s) => el("div", { class: "eintrag" },
+        el("span", { lang: "fr" }, s.satz), el("small", {}, `${s.beste}\u00a0%`))))),
     el("h3", {}, "Alle Wörter"),
     el("p", { class: "klein" }, "Jeder volle Punkt steht für einen Tag, an dem das Wort gleich richtig war."),
     ...ARTEN.map(([a, name]) => el("details", { open: a === "sicher" && sicher > 0 },
@@ -368,7 +379,7 @@ function nachsprechen(k) {
     .map(({ v, s }) => ({ s, id: v.id, oben: `${v.fr} = ${v.de}`, unten: v.bspDe }));
   sprechen(auswahlSaetze, {
     namen: k.namen, zurueck: () => kapitelSeite(k), vorsprechen: true,
-    ergebnis: (satz, prozent) => { stand.saetze[satz.id] = { prozent, tag: tag() }; sichere(); },
+    ergebnis: (satz, prozent) => { stand.saetze[satz.id] = merkeSatz(stand.saetze[satz.id], prozent); sichere(); },
     fertig: el("div", { class: "reihe" }, knopf("Noch eine Runde", () => nachsprechen(k)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise")),
   });
 }
