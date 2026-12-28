@@ -216,11 +216,10 @@ function auswahl(k) {
   const gruppen = [...new Set(k.vokabeln.map((v) => v.gruppe))];
   const e = stand.einst;
   e.anzahl ??= 12;
-  e.eingabe ??= "stift";
   let gewaehlt = new Set((e.gruppen ?? []).filter((g) => gruppen.includes(g)));
   if (!gewaehlt.size) gewaehlt = new Set(gruppen);
   const zeichne = () => {
-    if (e.eingabe === "stift") ladeSchrift().catch(() => {});
+    ladeSchrift().catch(() => {});
     const wahl = (werteListe, ist, setze) => el("div", { class: "wahl" }, ...werteListe.map(([w, t]) =>
       el("button", { type: "button", "aria-pressed": String(ist(w)), onclick: () => { setze(w); sichere(); zeichne(); } }, t)));
     const karten = k.vokabeln.filter((v) => gewaehlt.has(v.gruppe)).map((v) => ({ v }));
@@ -228,9 +227,6 @@ function auswahl(k) {
     const dran = runde(karten, lies, e.anzahl);
     const los = (wahlKarten, frei) => uebe(k, wahlKarten, frei);
     seite("Vokabeln üben", () => kapitelSeite(k),
-      el("h3", {}, "Antworten"),
-      wahl([["stift", "Mit dem Stift"], ["tastatur", "Mit der Tastatur"]], (w) => e.eingabe === w, (w) => { e.eingabe = w; }),
-      el("p", { class: "klein" }, e.eingabe === "stift" ? "Die App liest deine Handschrift und prüft sie." : "Die App prüft, was du tippst."),
       el("h3", {}, "Teile"),
       wahl(gruppen.map((g) => [g, g]), (g) => gewaehlt.has(g), (g) => {
         if (gewaehlt.has(g) && gewaehlt.size > 1) gewaehlt.delete(g); else gewaehlt.add(g);
@@ -279,17 +275,16 @@ function uebe(k, karten, frei) {
     const loesung = () => [el("p", { class: "loesung", lang: "fr" }, gut()),
       ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : [])];
     const anhoeren = () => knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise");
-    const eingabe = stand.einst.eingabe === "tastatur" ? mitTastatur() : mitStift();
+    const eingabe = mitStift();
     seite(`Noch ${stapel.length + 1}`, () => auswahl(k),
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
       el("div", { class: "karte" }, el("p", { class: "klein" }, "Auf Französisch"),
         el("p", { class: "frage", lang: "de" }, frage),
         c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis), eingabe.teil, ausgabe));
     uebt = true;
-    eingabe.start?.();
 
-    // Liest die App das Geschriebene nicht sicher als richtig, verrät sie die Lösung nicht:
-    // einmal neu schreiben, danach zählt nur noch das Getippte.
+    // Liest die App das Geschriebene nicht sicher als richtig, verrät sie die Lösung nicht.
+    // Getippt werden darf erst nach zwei geschriebenen Versuchen, auch wenn das Lesen ausfällt.
     function mitStift() {
       const teil = el("div", {});
       const aufloesen = (ok) => {
@@ -312,16 +307,18 @@ function uebe(k, karten, frei) {
           ausgabe.replaceChildren(el("p", { class: "urteil" }, "Ich lese …"));
           let e;
           try { e = await liesSchrift(feld.striche(), gueltig); }
-          catch { return teil.isConnected && tippen("Die Handschrift lässt sich gerade nicht prüfen. Bitte tippe die Antwort."); }
+          catch { e = { ok: false }; }
           if (!teil.isConnected) return;
           if (e.ok) return aufloesen(true);
-          if (versuch > 1) return tippen(`Ich lese „${e.text}“ und bin nicht sicher, ob das stimmt. Bitte tippe die Antwort.`);
+          if (versuch > 1) return tippen(e.text == null ? "Ich kann deine Schrift gerade nicht prüfen. Bitte tippe die Antwort."
+            : `Ich lese „${e.text}“ und bin nicht sicher, ob das stimmt. Bitte tippe die Antwort.`);
           reihe.remove();
           ausgabe.replaceChildren(
-            el("p", {}, "Ich lese: ", el("b", { lang: "fr" }, `„${e.text}“`)),
-            el("p", {}, "Das erkenne ich nicht sicher als richtig. Prüfe Artikel, Akzente und jeden Buchstaben."),
+            ...(e.text == null ? [el("p", {}, "Ich kann deine Schrift gerade nicht prüfen.")] : [
+              el("p", {}, "Ich lese: ", el("b", { lang: "fr" }, `„${e.text}“`)),
+              el("p", {}, "Das erkenne ich nicht sicher als richtig. Prüfe Artikel, Akzente und jeden Buchstaben.")]),
             el("div", { class: "reihe" }, knopf("Nochmal schreiben", () => { ausgabe.replaceChildren(); schreiben(2); }),
-              knopf("Lieber tippen", () => tippen("Tippe die Antwort."), "leise"), knopf("Lösung zeigen", () => aufloesen(false), "leise")));
+              knopf("Lösung zeigen", () => aufloesen(false), "leise")));
         });
         fertig.disabled = true;
         const reihe = el("div", { class: "reihe" }, fertig, knopf("Letzten Strich weg", feld.zurueck, "leise"),
