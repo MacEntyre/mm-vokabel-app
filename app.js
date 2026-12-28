@@ -86,14 +86,12 @@ function start() {
 const schluessel = (v) => `${v.id}:df`;
 const karteVon = (v) => stand.karten[schluessel(v)];
 const sitzt = (v) => (karteVon(v)?.stufe ?? 0) >= SITZT;
-const ZUSATZ = "Zusatz";
 
 function kapitelSeite(k) {
-  const pflicht = k.vokabeln.filter((v) => v.gruppe !== ZUSATZ);
-  const n = pflicht.filter(sitzt).length;
+  const n = k.vokabeln.filter(sitzt).length;
   seite(k.titel, kapitel.length > 1 ? start : null,
-    el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${pflicht.length} sitzen`,
-      el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / pflicht.length}%` }))),
+    el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${k.vokabeln.length} sitzen`,
+      el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / k.vokabeln.length}%` }))),
     el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze nachsprechen", () => nachsprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
     el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
@@ -114,26 +112,25 @@ function liste(k) {
 
 // ---------- Mein Fortschritt ----------
 function fortschritt(k) {
-  const pflicht = k.vokabeln.filter((v) => v.gruppe !== ZUSATZ);
   const nachArt = Object.fromEntries(ARTEN.map(([a]) => [a, []]));
-  for (const v of pflicht) nachArt[artVon(karteVon(v))].push(v);
+  for (const v of k.vokabeln) nachArt[artVon(karteVon(v))].push(v);
   const sicher = nachArt.sicher.length;
   const stufen = (v) => {
     const n = karteVon(v)?.stufe ?? 0;
     return el("span", { class: "stufen", role: "img", "aria-label": `${n} von ${SITZT} Tagen` }, "●".repeat(n) + "○".repeat(SITZT - n));
   };
-  const saetze = satzStand(pflicht, stand.saetze);
+  const saetze = satzStand(k.vokabeln, stand.saetze);
   const geuebt = saetze.filter((s) => s.beste != null).sort((a, b) => a.beste - b.beste);
   const ganz = geuebt.filter((s) => s.beste === 100).length;
-  const gruppen = [...new Set(pflicht.map((v) => v.gruppe))];
+  const gruppen = [...new Set(k.vokabeln.map((v) => v.gruppe))];
   const woche = letzteTage(stand.tage);
   const summe = (f) => woche.reduce((a, t) => a + t[f], 0);
   const meiste = Math.max(1, ...woche.map((t) => t.geuebt));
   const wochentag = (t) => new Date(t * 86400000).toLocaleDateString("de-DE", { weekday: "short", timeZone: "UTC" });
   seite("Mein Fortschritt", () => kapitelSeite(k),
     el("div", { class: "karte" },
-      el("p", { class: "frage" }, `${sicher} von ${pflicht.length} Vokabeln kann ich sicher`),
-      el("div", { class: "balken dick" }, ...ARTEN.map(([a]) => el("i", { class: a, style: `width:${(100 * nachArt[a].length) / pflicht.length}%` }))),
+      el("p", { class: "frage" }, `${sicher} von ${k.vokabeln.length} Vokabeln kann ich sicher`),
+      el("div", { class: "balken dick" }, ...ARTEN.map(([a]) => el("i", { class: a, style: `width:${(100 * nachArt[a].length) / k.vokabeln.length}%` }))),
       el("div", { class: "legende" }, ...ARTEN.map(([a, name]) => el("span", { class: a }, `${name}: ${nachArt[a].length}`))),
       el("p", { class: "klein" }, "Sicher heißt: vom Deutschen ins Französische an drei verschiedenen Tagen gleich beim ersten Versuch richtig. Bei einem Fehler zählt das Wort wieder von vorn.")),
     el("h3", {}, "Die letzten sieben Tage"),
@@ -146,7 +143,7 @@ function fortschritt(k) {
       : "In den letzten sieben Tagen wurde noch nichts gezählt."),
     el("h3", {}, "Teile"),
     ...gruppen.map((g) => {
-      const alle = pflicht.filter((v) => v.gruppe === g);
+      const alle = k.vokabeln.filter((v) => v.gruppe === g);
       const n = alle.filter((v) => nachArt.sicher.includes(v)).length;
       return el("div", {}, `${g}: ${n} von ${alle.length} sicher`,
         el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / alle.length}%` })));
@@ -175,7 +172,7 @@ function auswahl(k) {
   e.anzahl ??= 12;
   e.eingabe ??= "stift";
   let gewaehlt = new Set((e.gruppen ?? []).filter((g) => gruppen.includes(g)));
-  if (!gewaehlt.size) gewaehlt = new Set(gruppen.filter((g) => g !== ZUSATZ));
+  if (!gewaehlt.size) gewaehlt = new Set(gruppen);
   const zeichne = () => {
     if (e.eingabe === "stift") ladeSchrift().catch(() => {});
     const wahl = (werteListe, ist, setze) => el("div", { class: "wahl" }, ...werteListe.map(([w, t]) =>
@@ -360,7 +357,7 @@ function textSeite(k, t) {
 // Sätze mit den Vokabeln: hören, nachsprechen, prüfen. Lange nicht geübte kommen zuerst.
 function nachsprechen(k) {
   const gruppen = (stand.einst.gruppen ?? []).filter((g) => k.vokabeln.some((v) => v.gruppe === g));
-  const dabei = (v) => (gruppen.length ? gruppen.includes(v.gruppe) : v.gruppe !== ZUSATZ);
+  const dabei = (v) => !gruppen.length || gruppen.includes(v.gruppe);
   const gesehen = new Set();
   const alle = k.vokabeln.filter(dabei).map((v) => ({ v, s: v.bspFr ?? v.satz }))
     .filter(({ s }) => s && !gesehen.has(s) && gesehen.add(s));
