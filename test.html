@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-title" content="iPad-Test">
+<title>iPad-Test</title>
+<style>
+:root{color-scheme:light}
+body{font:18px/1.5 -apple-system,system-ui,sans-serif;max-width:680px;margin:0 auto;padding:24px 20px 80px;color:#1d2a35;background:#f5f8fa}
+h1{font-size:28px;margin:0 0 4px}h2{font-size:20px;margin:0 0 8px}
+section{background:#fff;border:1px solid #d5dfe6;border-radius:12px;padding:18px;margin:18px 0}
+p{margin:0 0 12px}button{font:inherit;min-height:46px;padding:8px 18px;margin:0 8px 8px 0;border:0;border-radius:10px;background:#0b6fa4;color:#fff}
+button.leise{background:#e2ebf0;color:#1d2a35}button:disabled{opacity:.5}
+button.an{background:#1d2a35;color:#fff}
+.satz{font-size:21px;font-weight:600}
+textarea,select{font:inherit;width:100%;box-sizing:border-box;padding:10px;border:1px solid #9db0bd;border-radius:10px;margin-bottom:12px;background:#fff;color:inherit}
+.fehlt{background:#ffdcd2;text-decoration:underline}
+.status{min-height:1.5em;overflow-wrap:anywhere}
+audio{width:100%}
+</style>
+</head>
+<body>
+<h1>iPad-Test</h1>
+<p>Bitte alle fünf Schritte auf dem iPad durchgehen und am Ende das Ergebnis kopieren.</p>
+<p id="start" class="status"></p>
+
+<section><h2>1. Vorlesestimme</h2>
+<p class="satz">Bonjour! Aujourd'hui, nous apprenons le français ensemble.</p>
+<select id="stimme" aria-label="Stimme"></select>
+<button id="vor">Vorlesen</button><button id="langsam" class="leise">Langsam</button>
+<p id="s1" class="status"></p>
+<p>Wie klingt sie?</p><div data-frage="Stimme klingt"><button class="leise">Gut</button><button class="leise">Geht so</button><button class="leise">Schlecht</button><button class="leise">Kein Ton</button></div></section>
+
+<section><h2>2. Diktat mit der iPad-Tastatur</h2>
+<p>Tippe in das Feld, stelle die Tastatur mit der Weltkugel auf Französisch und tippe auf das Mikrofon der Tastatur. Lies dann den Satz vor.</p>
+<p>Fehlt Französisch, füge es unter Einstellungen &gt; Allgemein &gt; Tastatur &gt; Tastaturen hinzu.</p>
+<p class="satz" id="satz2">Ma petite sœur mange une pomme dans le jardin.</p>
+<textarea id="diktat" lang="fr" rows="3" autocorrect="off" spellcheck="false" aria-label="Diktierter Text"></textarea>
+<button id="pruefen">Prüfen</button><button id="leeren" class="leise">Leeren und nochmal</button>
+<p id="s2" class="status"></p></section>
+
+<section><h2>3. Automatische Erkennung</h2>
+<p>Tippe auf den Knopf und lies den Satz vor. Mach das bitte dreimal hintereinander.</p>
+<p class="satz" id="satz3">Mon frère joue au football avec ses amis.</p>
+<button id="erkennen">Erkennung starten</button>
+<p id="s3" class="status"></p></section>
+
+<section><h2>4. Aufnehmen und anhören</h2>
+<button id="auf">Aufnahme starten</button>
+<p id="s4" class="status"></p><audio id="abspielen" controls hidden></audio>
+<p>Hörst du dich?</p><div data-frage="Aufnahme hörbar"><button class="leise">Ja</button><button class="leise">Nein</button></div></section>
+
+<section><h2>5. Ergebnis</h2>
+<textarea id="ergebnis" rows="12" readonly aria-label="Ergebnis"></textarea>
+<button id="kopieren">Ergebnis kopieren</button><p id="s5" class="status"></p></section>
+
+<script type="module">
+import { vergleiche } from "./vergleich.js";
+const $ = (id) => document.getElementById(id);
+const log = {};
+const merke = (k, v) => { log[k] = v; zeige(); };
+const zeige = () => { $("ergebnis").value = Object.entries(log).map(([k, v]) => `${k}: ${v}`).join("\n"); };
+
+const app = navigator.standalone === true || matchMedia("(display-mode: standalone)").matches;
+$("start").textContent = app ? "Vom Home-Bildschirm geöffnet. Gut so." : "Diese Seite läuft noch im Browser. Lege sie zuerst über Teilen > Zum Home-Bildschirm ab und öffne sie von dort.";
+merke("Geöffnet als", app ? "Home-Bildschirm-App" : "Browserseite");
+merke("Gerät", navigator.userAgent);
+try {
+  const n = Number(localStorage.getItem("testStarts") || 0) + 1;
+  localStorage.setItem("testStarts", n);
+  merke("Speicher", `geht, Start Nr. ${n}`);
+} catch (e) { merke("Speicher", "Fehler " + e.name); }
+
+document.querySelectorAll("[data-frage]").forEach((d) => d.addEventListener("click", (e) => {
+  if (e.target.tagName !== "BUTTON") return;
+  d.querySelectorAll("button").forEach((b) => b.classList.toggle("an", b === e.target));
+  merke(d.dataset.frage, e.target.textContent);
+}));
+
+const synth = window.speechSynthesis;
+let stimmen = [];
+function ladeStimmen() {
+  stimmen = synth.getVoices().filter((v) => /^fr/i.test(v.lang));
+  const gewaehlt = $("stimme").value;
+  $("stimme").replaceChildren(...stimmen.map((v, i) => new Option(`${v.name} (${v.lang})`, i)));
+  if (gewaehlt && stimmen[gewaehlt]) $("stimme").value = gewaehlt;
+  merke("Französische Stimmen", stimmen.map((v) => `${v.name} ${v.lang}`).join(", ") || "keine gefunden");
+}
+if (synth) { ladeStimmen(); synth.addEventListener?.("voiceschanged", ladeStimmen); setTimeout(ladeStimmen, 1000); }
+else merke("Französische Stimmen", "Sprachausgabe fehlt");
+let aktuell; // Referenz halten, sonst können Ereignisse ausbleiben
+function sprich(rate) {
+  if (!synth) return;
+  synth.cancel();
+  aktuell = new SpeechSynthesisUtterance("Bonjour! Aujourd'hui, nous apprenons le français ensemble.");
+  aktuell.lang = "fr-FR"; aktuell.rate = rate;
+  const v = stimmen[$("stimme").value]; if (v) aktuell.voice = v;
+  aktuell.onend = () => { $("s1").textContent = "Fertig vorgelesen."; merke("Vorlesen", `beendet mit ${v ? v.name : "Standardstimme"}`); };
+  aktuell.onerror = (e) => { $("s1").textContent = "Fehler: " + e.error; merke("Vorlesen", "Fehler " + e.error); };
+  $("s1").textContent = "Liest vor …";
+  synth.speak(aktuell);
+}
+$("vor").onclick = () => sprich(1);
+$("langsam").onclick = () => sprich(0.7);
+
+function markiere(ziel, original, text) {
+  const r = vergleiche(original, text);
+  ziel.replaceChildren(`Erkannt: ${r.treffer} von ${r.worte.length} Wörtern. `);
+  for (const w of r.worte) {
+    const s = document.createElement("span"); s.textContent = w.wort; if (!w.ok) s.className = "fehlt";
+    ziel.append(s, " ");
+  }
+  return `${r.treffer}/${r.worte.length} – „${text}“`;
+}
+let diktate = 0;
+$("pruefen").onclick = () => {
+  const t = $("diktat").value.trim();
+  if (!t) { $("s2").textContent = "Im Feld steht noch nichts."; return; }
+  merke(`Diktat ${++diktate}`, markiere($("s2"), $("satz2").textContent, t));
+};
+$("leeren").onclick = () => { $("diktat").value = ""; $("s2").textContent = ""; $("diktat").focus(); };
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let versuch = 0;
+if (!SR) { $("erkennen").disabled = true; $("s3").textContent = "Gibt es hier nicht."; merke("Automatische Erkennung", "nicht vorhanden"); }
+$("erkennen").onclick = () => {
+  const n = ++versuch, name = `Erkennung ${n}`;
+  const r = new SR(); r.lang = "fr-FR"; r.interimResults = false; r.continuous = false;
+  let fertig = false;
+  const ende = (v) => { if (fertig) return; fertig = true; clearTimeout(uhr); $("erkennen").disabled = false; if (v) merke(name, v); };
+  const uhr = setTimeout(() => { $("s3").textContent = `Versuch ${n}: kein Ergebnis nach 15 Sekunden.`; ende("keine Reaktion nach 15 s"); r.abort(); }, 15000);
+  r.onresult = (e) => ende(markiere($("s3"), $("satz3").textContent, e.results[0][0].transcript));
+  r.onerror = (e) => { if (fertig) return; $("s3").textContent = `Versuch ${n}: Fehler ${e.error}`; ende("Fehler " + e.error); };
+  r.onend = () => { if (fertig) return; $("s3").textContent = `Versuch ${n}: ohne Ergebnis beendet.`; ende("ohne Ergebnis beendet"); };
+  $("erkennen").disabled = true; $("s3").textContent = `Versuch ${n}: Sprich jetzt.`;
+  try { r.start(); } catch (e) { $("s3").textContent = "Fehler: " + e.message; ende("Fehler " + e.name); }
+};
+
+let rec;
+$("auf").onclick = async () => {
+  if (rec) { rec.stop(); return; }
+  try {
+    const strom = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const teile = []; rec = new MediaRecorder(strom);
+    rec.ondataavailable = (e) => teile.push(e.data);
+    rec.onstop = () => {
+      strom.getTracks().forEach((t) => t.stop());
+      const b = new Blob(teile, { type: rec.mimeType });
+      $("abspielen").src = URL.createObjectURL(b); $("abspielen").hidden = false;
+      $("s4").textContent = "Aufnahme fertig. Hör sie dir an."; $("auf").textContent = "Neue Aufnahme";
+      merke("Aufnahme", `${Math.round(b.size / 1024)} KB, ${rec.mimeType}`); rec = null;
+    };
+    rec.start(); $("auf").textContent = "Aufnahme beenden"; $("s4").textContent = "Aufnahme läuft …";
+  } catch (e) { rec = null; $("s4").textContent = "Fehler: " + e.message; merke("Aufnahme", "Fehler " + e.name); }
+};
+
+$("kopieren").onclick = async () => {
+  try { await navigator.clipboard.writeText($("ergebnis").value); $("s5").textContent = "Kopiert."; }
+  catch { $("ergebnis").select(); $("s5").textContent = "Bitte den markierten Text von Hand kopieren."; }
+};
+</script>
+</body>
+</html>

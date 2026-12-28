@@ -1,0 +1,20 @@
+// Zuerst das Netz, damit neue Kapitel sofort erscheinen; ohne Netz aus dem Speicher.
+const SPEICHER = "vokabeln-1";
+const HUELLE = ["./", "index.html", "style.css", "app.js", "abfrage.js", "vergleich.js", "tresor.js", "manifest.webmanifest", "icon.png"];
+self.addEventListener("install", (e) => e.waitUntil(caches.open(SPEICHER).then((c) => c.addAll(HUELLE)).then(() => self.skipWaiting())));
+self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("fetch", (e) => {
+  if (e.request.method !== "GET" || new URL(e.request.url).origin !== location.origin) return;
+  e.respondWith((async () => {
+    const c = await caches.open(SPEICHER);
+    try {
+      const a = await fetch(e.request);
+      if (a.ok) await c.put(e.request, a.clone());
+      return a;
+    } catch (fehler) {
+      const alt = await c.match(e.request, { ignoreSearch: true });
+      if (alt) return alt;
+      throw fehler;
+    }
+  })());
+});
