@@ -1,6 +1,6 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
 import { ARTEN, artVon, merke, letzteTage, protokoll, uebungszeit, merkeSatz, saetzeVon, satzRunde } from "./fortschritt.js";
-import { ZEITEN, einPronomen, verbKarten } from "./verben.js";
+import { ZEITEN, einPronomen, gefragte, verbKarten, verbSeiten, standDerSeite } from "./verben.js";
 import { vergleiche, markierungen, pruefeUebersetzung } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
@@ -280,8 +280,8 @@ function auswahl(k) {
 // ---------- Verben üben ----------
 function verbAuswahl(k) {
   const e = stand.einst;
-  e.anzahl ??= 12;
-  const alle = verbKarten(k);
+  e.verbAnzahl ??= 4;
+  const alle = verbSeiten(k);
   const namen = k.verben.map((v) => v.fr);
   // Gemerkt wird je Kapitel. Ist nichts gemerkt, ist alles gewählt.
   const gemerkt = (feld, moeglich) => {
@@ -298,26 +298,123 @@ function verbAuswahl(k) {
     ladeSchrift().catch(() => {});
     const wahl = wahlLeiste(zeichne);
     const karten = alle.filter((c) => verben.has(c.verb) && zeiten.has(c.zeit)).map((v) => ({ v }));
-    const dran = runde(karten, (c) => karteVon(c.v), e.anzahl);
+    const lies = (c) => (c.v.formen ? standDerSeite(c.v.formen.map(karteVon), tag()) : karteVon(c.v));
+    const dran = runde(karten, lies, e.verbAnzahl);
     const los = (was, frei) => uebe(k, mische(was), frei, verbAuswahl);
     seite("Verben üben", () => kapitelSeite(k),
       el("h3", {}, "Zeiten"), wahl(ZEITEN.map((z) => [z, z]), (z) => zeiten.has(z), um("zeiten", zeiten)),
+      el("p", { class: "klein" }, "Im Présent schreibst du alle Formen eines Verbs auf einer Seite, in den anderen Zeiten nur die erste Person."),
       el("h3", {}, "Verben"), wahl(namen.map((n) => [n, n]), (n) => verben.has(n), um("verben", verben)),
-      el("h3", {}, "Karten pro Runde"),
-      wahl([[8, "8"], [12, "12"], [20, "20"]], (w) => e.anzahl === w, (w) => { e.anzahl = w; }),
+      el("h3", {}, "Seiten pro Runde"),
+      wahl([[4, "4"], [8, "8"], [12, "12"]], (w) => e.verbAnzahl === w, (w) => { e.verbAnzahl = w; }),
       el("div", { class: "reihe" }, dran.length
         ? knopf(`Runde starten (${dran.length})`, () => los(dran, false))
-        : knopf("Trotzdem üben", () => los(mische(karten).slice(0, e.anzahl), true))),
+        : knopf("Trotzdem üben", () => los(mische(karten).slice(0, e.verbAnzahl), true))),
       !dran.length && el("p", {}, "Für heute ist hier alles geschafft. Du kannst trotzdem üben, das zählt dann nicht für den Lernstand."),
       el("p", { class: "klein" }, "Eine Form sitzt, wenn du sie an drei verschiedenen Tagen gleich beim ersten Versuch richtig hattest."),
       el("h3", {}, "Alle Formen zum Nachsehen"),
       el("p", { class: "klein" }, "Tippe auf eine Form, um sie zu hören."),
       ...k.verben.map((v) => el("details", {}, el("summary", {}, `${v.fr} (${v.de})`),
         ...ZEITEN.map((z) => el("div", {}, el("h4", {}, z),
-          el("div", { class: "liste" }, ...v.formen.filter((f) => f.zeit === z).map((f) =>
+          el("div", { class: "liste" }, ...gefragte(v).filter((f) => f.zeit === z).map((f) =>
             el("button", { type: "button", class: "eintrag", lang: "fr", onclick: () => sage(f.fr) }, el("span", {}, f.fr)))))))));
   };
   zeichne();
+}
+
+// Eingabefeld mit Tasten für die Akzente.
+function tippfeld(name) {
+  const feld = el("input", { type: "text", lang: "fr", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": name });
+  const tasten = el("div", { class: "akzente" }, ..."éèêëàâçîïôùûœ".split("").map((z) =>
+    el("button", { type: "button", onpointerdown: (ev) => ev.preventDefault(), onclick: () => {
+      feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
+    } }, z)));
+  return { feld, tasten };
+}
+
+// Eine Seite mit einem Schreibfeld je Form. Für jede Form gilt wie sonst: zweimal schreiben, dann tippen.
+// Ruft am Ende fertig(ergebnis) mit einem Eintrag { form, ok } je gefragter Form auf.
+function formenTafel(v, gefragt, fertig) {
+  const ausgabe = el("div", { "aria-live": "polite" });
+  const zeilen = v.formen.map((form) => {
+    const z = { form, versuch: 1, ok: gefragt.includes(form) ? null : true, alt: !gefragt.includes(form) };
+    const feld = el("div", { class: "feld" });
+    const hinweis = el("p", { class: "klein", hidden: true });
+    const wer = el("div", { class: "wer" });
+    const setze = (inhalt, weg) => { wer.replaceChildren(el("b", { lang: "fr" }, form.person), ...(weg ? [weg] : [])); feld.replaceChildren(...inhalt); };
+    z.teil = el("div", { class: "form" }, wer, feld, hinweis);
+    z.sage = (text) => { hinweis.textContent = text; hinweis.hidden = !text; };
+    z.schreibe = () => {
+      z.stift = schreibfeld(() => { z.weg.disabled = z.stift.leer(); stelle(); });
+      z.weg = knopf("Löschen", () => z.stift.loesche(), "leise weg");
+      z.weg.disabled = true;
+      setze([z.stift.flaeche], z.weg);
+    };
+    z.tippe = () => {
+      z.stift = null;
+      z.tipp = tippfeld(form.person);
+      z.tipp.feld.addEventListener("input", stelle);
+      z.tipp.feld.addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !pruefen.disabled) pruefen.click(); });
+      setze([z.tipp.feld, z.tipp.tasten]);
+    };
+    // Eine falsche Form zeigt ihre Lösung erst am Schluss, sie würde sonst die anderen verraten.
+    z.loese = (ok) => {
+      z.ok = ok;
+      z.sage("");
+      setze([ok ? z.antwort() : el("p", { class: "schlecht" }, "✗ Die Lösung siehst du am Schluss.")]);
+    };
+    z.antwort = () => el("p", { class: `loesung ${z.ok ? "gut" : "schlecht"}`, lang: "fr" }, `${z.ok ? "✓" : "✗"} ${form.fr}`);
+    z.enthuelle = () => setze([z.antwort()]);
+    z.voll = () => z.ok == null && (z.stift ? !z.stift.leer() : Boolean(z.tipp?.feld.value.trim()));
+    return z;
+  });
+  const offen = () => zeilen.filter((z) => z.ok == null);
+  function stelle() { pruefen.disabled = !zeilen.some((z) => z.voll()); }
+  const pruefen = knopf("Prüfen", async () => {
+    const dran = zeilen.filter((z) => z.voll());
+    pruefen.disabled = zeigen.disabled = true;
+    zeilen.forEach((z) => { if (z.stift) { z.stift.sperre(); z.weg.disabled = true; } });
+    ausgabe.replaceChildren(el("p", { class: "urteil" }, "Ich lese …"));
+    for (const z of dran) {
+      if (z.tipp) {
+        const urteil = pruefe(einPronomen(z.tipp.feld.value, z.form), z.form.gueltig, "fr");
+        z.loese(urteil === "richtig");
+        if (urteil === "akzent") z.sage("Fast! Achte auf die Akzente.");
+        continue;
+      }
+      let e;
+      try { e = await liesSchrift(z.stift.striche(), z.form.gueltig, z.form.gegen); }
+      catch { e = { ok: false }; }
+      if (!ausgabe.isConnected) return;
+      if (e.ok) { z.loese(true); continue; }
+      const gelesen = e.text == null ? "Ich kann deine Schrift gerade nicht prüfen." : `Ich lese „${e.text}“ und bin nicht sicher, ob das stimmt.`;
+      if (z.versuch > 1) { z.tippe(); z.sage(`${gelesen} Bitte tippe die Form.`); }
+      else { z.versuch = 2; z.schreibe(); z.sage(`${gelesen} Schreib sie noch einmal.`); }
+    }
+    zeilen.forEach((z) => { if (z.stift && z.ok == null) { z.stift.entsperre(); z.weg.disabled = z.stift.leer(); } });
+    zeigen.disabled = false;
+    if (!offen().length) return ende();
+    stelle();
+    const n = offen().length;
+    ausgabe.replaceChildren(el("p", { class: "urteil" }, n === 1 ? "Eine Form fehlt noch." : `${n} Formen fehlen noch.`));
+  });
+  const zeigen = knopf("Lösung zeigen", () => { offen().forEach((z) => z.loese(false)); ende(); }, "leise");
+  const knoepfe = el("div", { class: "reihe" }, pruefen, zeigen);
+  function ende() {
+    knoepfe.remove();
+    zeilen.forEach((z) => z.enthuelle());
+    const neu = zeilen.filter((z) => !z.alt);
+    const gut = neu.filter((z) => z.ok).length;
+    const vorlesen = () => sage(v.formen.map((f) => f.fr).join(". "));
+    ausgabe.replaceChildren(
+      el("p", { class: `urteil ${gut === neu.length ? "gut" : ""}` }, gut === neu.length ? "Alles richtig!" : `${gut} von ${neu.length} richtig. Die anderen kommen gleich noch einmal.`),
+      el("div", { class: "reihe" }, knopf("Weiter", () => fertig(neu)), knopf("Anhören", vorlesen, "leise")));
+    ausgabe.scrollIntoView({ block: "nearest" });
+    vorlesen();
+  }
+  zeilen.forEach((z) => (z.alt ? z.loese(true) : z.schreibe()));
+  pruefen.disabled = true;
+  return el("div", {}, el("div", { class: `formen${v.formen.length < 4 ? " wenig" : ""}` }, ...zeilen.map((z) => z.teil)), ausgabe, knoepfe);
 }
 
 function mische(a) {
@@ -335,33 +432,48 @@ function uebe(k, karten, frei, auswahlSeite) {
   const naechste = () => {
     if (!stapel.length) return ende();
     const c = stapel.shift();
+    // Zählt eine Antwort, beim ersten Mal auch für den Lernstand.
+    const zaehle = (v, ok) => {
+      if (c.erster && !frei) {
+        const s = schluessel(v);
+        stand.karten[s] = werte(stand.karten[s], ok);
+        stand.tage = merke(stand.tage, { geuebt: 1, richtig: ok ? 1 : 0, ...(v.verb && { verben: 1, verbenRichtig: ok ? 1 : 0 }) });
+      } else stand.tage = merke(stand.tage, { nochmal: 1 });
+    };
+    const danach = (ok, nochmal) => {
+      sichere();
+      if (ok) { geschafft++; if (c.erster) sofort++; }
+      else stapel.splice(Math.min(3, stapel.length), 0, { ...c, ...nochmal, erster: false });
+      naechste();
+    };
+    const zeigeKarte = (...inhalt) => {
+      seite(`Noch ${stapel.length + 1}`, () => auswahlSeite(k),
+        el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
+        el("div", { class: "karte" }, ...inhalt.filter(Boolean)));
+      uebt = true;
+    };
+    if (c.v.formen) {
+      return zeigeKarte(el("p", { class: "klein" }, c.v.zeit), el("p", { class: "frage", lang: "fr" }, c.v.verb), el("p", { class: "klein" }, c.v.hinweis),
+        formenTafel(c.v, c.gefragt ?? c.v.formen, (ergebnis) => {
+          ergebnis.forEach((z) => zaehle(z.form, z.ok));
+          const falsch = ergebnis.filter((z) => !z.ok).map((z) => z.form);
+          danach(!falsch.length, { gefragt: falsch });
+        }));
+    }
     const frage = c.v.de;
     // Gleiche Frage bei mehreren Einträgen (die Zeit): jede Vokabel gilt.
     // Verbformen bringen ihre Lösungen selbst mit.
     const gueltig = c.v.gueltig ?? k.vokabeln.filter((v) => v.de === frage).map((v) => v.fr);
     const ausgabe = el("div", { "aria-live": "polite" });
     const gut = () => (c.v.gueltig ? c.v.fr : gueltig.join("; "));
-    const weiter = (ok) => {
-      if (c.erster && !frei) {
-        const s = schluessel(c.v);
-        stand.karten[s] = werte(stand.karten[s], ok);
-        stand.tage = merke(stand.tage, { geuebt: 1, richtig: ok ? 1 : 0, ...(c.v.verb && { verben: 1, verbenRichtig: ok ? 1 : 0 }) });
-      } else stand.tage = merke(stand.tage, { nochmal: 1 });
-      sichere();
-      if (ok) { geschafft++; if (c.erster) sofort++; }
-      else stapel.splice(Math.min(3, stapel.length), 0, { ...c, erster: false });
-      naechste();
-    };
+    const weiter = (ok) => { zaehle(c.v, ok); danach(ok); };
     const loesung = () => [el("p", { class: "loesung", lang: "fr" }, gut()),
       ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : [])];
     const anhoeren = () => knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise");
     const eingabe = mitStift();
-    seite(`Noch ${stapel.length + 1}`, () => auswahlSeite(k),
-      el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
-      el("div", { class: "karte" }, el("p", { class: "klein" }, c.v.klein ?? "Auf Französisch"),
-        el("p", { class: "frage", lang: "de" }, frage),
-        c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis), eingabe.teil, ausgabe));
-    uebt = true;
+    zeigeKarte(el("p", { class: "klein" }, c.v.klein ?? "Auf Französisch"),
+      el("p", { class: "frage", lang: "de" }, frage),
+      c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis), eingabe.teil, ausgabe);
 
     // Liest die App das Geschriebene nicht sicher als richtig, verrät sie die Lösung nicht.
     // Getippt werden darf erst nach zwei geschriebenen Versuchen, auch wenn das Lesen ausfällt.
@@ -410,11 +522,7 @@ function uebe(k, karten, frei, auswahlSeite) {
     }
 
     function mitTastatur() {
-      const feld = el("input", { type: "text", lang: "fr", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Antwort" });
-      const tasten = el("div", { class: "akzente" }, ..."éèêëàâçîïôùûœ".split("").map((z) =>
-        el("button", { type: "button", onpointerdown: (ev) => ev.preventDefault(), onclick: () => {
-          feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
-        } }, z)));
+      const { feld, tasten } = tippfeld("Antwort");
       const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(c.v.verb ? einPronomen(feld.value, c.v) : feld.value, gueltig, "fr")); } },
         feld, tasten, el("div", { class: "reihe" },
           el("button", { type: "submit" }, "Prüfen"), knopf("Weiß ich nicht", () => zeige("falsch"), "leise")));

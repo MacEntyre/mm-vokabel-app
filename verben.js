@@ -29,11 +29,34 @@ export const einPronomen = (antwort, karte) => {
   return alle.includes("/") && antwort.trim().toLowerCase().startsWith(`${alle} `) ? antwort.trim().slice(alle.lastIndexOf("/") + 1) : antwort;
 };
 
-// Zuerst alle Verben im Présent, dann die nächste Zeit.
+// Im Présent kommen alle Formen dran, sonst nur die erste Person Singular. Verben, die es nur
+// in der dritten Person gibt, haben dort als erste Form „il“ oder „il/elle“.
+export const gefragte = (verb) => ZEITEN.flatMap((z) => {
+  const formen = verb.formen.filter((f) => f.zeit === z);
+  return z === "Présent" ? formen : formen.slice(0, 1);
+});
+
+// Alle abgefragten Formen einzeln, zuerst das Présent aller Verben, dann die nächste Zeit.
 export function verbKarten(kapitel) {
-  const alle = (kapitel.verben ?? []).flatMap((verb) => verb.formen.map((f) => {
+  const alle = (kapitel.verben ?? []).flatMap((verb) => gefragte(verb).map((f) => {
     const gueltig = gueltige(f);
-    return { id: f.id, verb: verb.fr, zeit: f.zeit, fr: f.fr, de: `${f.person} … (${verb.fr})`, klein: f.zeit, hinweis: verb.de, gueltig, gegen: falsche(verb, f, gueltig) };
+    return { id: f.id, person: f.person, verb: verb.fr, zeit: f.zeit, fr: f.fr, de: `${f.person} … (${verb.fr})`, klein: f.zeit, hinweis: verb.de, gueltig, gegen: falsche(verb, f, gueltig) };
   }));
   return ZEITEN.flatMap((z) => alle.filter((c) => c.zeit === z));
+}
+
+// So wird geübt: das Présent eines Verbs zusammen auf einer Seite, die anderen Zeiten einzeln.
+export function verbSeiten(kapitel) {
+  const karten = verbKarten(kapitel);
+  const praesens = (kapitel.verben ?? []).map((v) => {
+    const formen = karten.filter((c) => c.verb === v.fr && c.zeit === "Présent");
+    return { verb: v.fr, zeit: "Présent", hinweis: v.de, formen };
+  });
+  return [...praesens, ...karten.filter((c) => c.zeit !== "Présent")];
+}
+
+// Eine Seite ist dran, sobald eine ihrer Formen dran ist.
+export function standDerSeite(staende, heute) {
+  if (staende.every((s) => !s)) return undefined;
+  return { faellig: Math.min(...staende.map((s) => s?.faellig ?? heute)) };
 }

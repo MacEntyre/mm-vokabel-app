@@ -1,4 +1,7 @@
 // Schreibfeld für den Stift. Die Striche prüft danach lesen.js.
+// Sobald ein Stift da war, zählt die aufliegende Hand nicht mehr, auch nicht in den Feldern daneben.
+let mitStift = false;
+const handstriche = new Set();
 export function schreibfeld(beiAenderung) {
   const flaeche = document.createElement("canvas");
   flaeche.className = "schreibflaeche";
@@ -7,7 +10,6 @@ export function schreibfeld(beiAenderung) {
   let striche = [];
   let aktuell = null;
   let zeiger = null;
-  let mitStift = false; // Sobald ein Stift da war, zählt die aufliegende Hand nicht mehr.
   let gesperrt = false;
 
   function linie(a, b) {
@@ -28,6 +30,7 @@ export function schreibfeld(beiAenderung) {
     stift.strokeStyle = "#17324d";
     for (const s of striche) s.forEach((p, i) => linie(s[i - 1] ?? p, p));
   }
+  const verwerfe = () => { if (aktuell) { striche.pop(); aktuell = zeiger = null; zeichne(); beiAenderung?.(); } };
   const punkt = (e) => {
     const r = flaeche.getBoundingClientRect();
     return { x: e.clientX - r.left, y: e.clientY - r.top, druck: e.pointerType === "pen" ? e.pressure || 0.3 : 0.4 };
@@ -36,11 +39,13 @@ export function schreibfeld(beiAenderung) {
     if (gesperrt) return;
     if (e.pointerType === "pen" && !mitStift) {
       mitStift = true;
-      if (aktuell) { striche.pop(); aktuell = null; zeichne(); }
+      handstriche.forEach((weg) => weg());
+      handstriche.clear();
     }
     if (aktuell || (mitStift && e.pointerType === "touch")) return;
     zeiger = e.pointerId;
     try { flaeche.setPointerCapture(zeiger); } catch { /* Zeiger schon weg */ }
+    if (e.pointerType === "touch") handstriche.add(verwerfe);
     aktuell = [punkt(e)];
     striche.push(aktuell);
     linie(aktuell[0], aktuell[0]);
@@ -55,7 +60,7 @@ export function schreibfeld(beiAenderung) {
       aktuell.push(p);
     }
   });
-  const ende = (e) => { if (e.pointerId === zeiger) aktuell = zeiger = null; };
+  const ende = (e) => { if (e.pointerId === zeiger) { aktuell = zeiger = null; handstriche.delete(verwerfe); } };
   flaeche.addEventListener("pointerup", ende);
   flaeche.addEventListener("pointercancel", ende);
   // Sonst fängt "Kritzeln" kurze Striche ab, und die Seite scrollt beim Schreiben.
@@ -69,5 +74,6 @@ export function schreibfeld(beiAenderung) {
     zurueck: () => { striche.pop(); zeichne(); beiAenderung?.(); },
     loesche: () => { striche = []; zeichne(); beiAenderung?.(); },
     sperre: () => { gesperrt = true; aktuell = null; },
+    entsperre: () => { gesperrt = false; },
   };
 }
