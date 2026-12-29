@@ -73,12 +73,13 @@ function bild(striche, schrifthoehe, strichbreite) {
 }
 
 // Liefert { ok, text }.
-export async function liesSchrift(striche, eintraege) {
+// gegen: falsche Antworten, die besser passen könnten als die Lösung.
+export async function liesSchrift(striche, eintraege, gegen = []) {
   await ladeSchrift();
   const zeile = inEineZeile(striche);
   const bilder = GROESSEN.map(([h, b]) => bild(zeile, h, b));
   return new Promise((gut, schlecht) => {
     offen.set(++nr, { gut, schlecht });
-    worker.postMessage({ nr, bilder, eintraege });
+    worker.postMessage({ nr, bilder, eintraege, gegen });
   });
 }

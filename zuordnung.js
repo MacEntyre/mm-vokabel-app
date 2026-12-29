@@ -80,7 +80,7 @@ export function schreibweisen(eintraege) {
 }
 
 // laeufe: Modellausgaben desselben Worts in mehreren Größen.
-export function beurteile(laeufe, eintraege, zeichen) {
+export function beurteile(laeufe, eintraege, zeichen, gegen = []) {
   const index = new Map(zeichen.map((z, i) => [z, i]));
   const p = (text) => laeufe.reduce((s, l) => s + punkte(l, text, index), 0) / laeufe.length;
   const roh = laeufe.map((l) => gelesen(l, zeichen));
@@ -89,6 +89,6 @@ export function beurteile(laeufe, eintraege, zeichen) {
   const [ziel, form] = formen.map((f) => [p(f), f]).sort((a, b) => b[0] - a[0])[0];
   const abstand = frei[0] - ziel;
   const erlaubt = new Set(formen.map((f) => f.toLowerCase()));
-  const ok = abstand <= 8 && verschreiber(form).every((v) => erlaubt.has(v.toLowerCase()) || p(v) <= ziel);
+  const ok = abstand <= 8 && [...verschreiber(form), ...gegen.flatMap(beide)].every((v) => erlaubt.has(v.toLowerCase()) || p(v) <= ziel);
   return { ok, text: frei[1], abstand };
 }

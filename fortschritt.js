@@ -15,8 +15,9 @@ export function artVon(karte) {
 }
 
 // Tagesprotokoll. geuebt und richtig zählen nur erste Versuche, die auch für den Lernstand
-// gelten; nochmal sind Wiederholungen, saetze gesprochene Sätze, sek die Übungszeit.
-const LEERER_TAG = { geuebt: 0, richtig: 0, nochmal: 0, saetze: 0, sek: 0 };
+// gelten, und zwar Vokabeln und Verbformen zusammen; verben und verbenRichtig sind der Anteil
+// der Verbformen daran; nochmal sind Wiederholungen, saetze gesprochene Sätze, sek die Übungszeit.
+const LEERER_TAG = { geuebt: 0, richtig: 0, verben: 0, verbenRichtig: 0, nochmal: 0, saetze: 0, sek: 0 };
 export function merke(tage, dazu, heute = tag()) {
   const t = { ...LEERER_TAG, ...tage[heute] };
   for (const [was, n] of Object.entries(dazu)) t[was] += n;

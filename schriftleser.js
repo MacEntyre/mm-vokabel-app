@@ -21,7 +21,7 @@ onmessage = async ({ data }) => {
       const { logprobs } = await sitzung.run({ bild: new ort.Tensor("float32", punkte, [1, 1, 128, breite]) });
       laeufe.push({ werte: logprobs.data, zeit: logprobs.dims[0], n: logprobs.dims[2] });
     }
-    postMessage({ nr: data.nr, ergebnis: beurteile(laeufe, data.eintraege, zeichen) });
+    postMessage({ nr: data.nr, ergebnis: beurteile(laeufe, data.eintraege, zeichen, data.gegen) });
   } catch (e) {
     postMessage({ nr: data.nr, fehler: String(e?.message ?? e) });
   }

@@ -1,5 +1,6 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
 import { ARTEN, artVon, merke, letzteTage, protokoll, uebungszeit, merkeSatz, saetzeVon, satzRunde } from "./fortschritt.js";
+import { ZEITEN, einPronomen, verbKarten } from "./verben.js";
 import { vergleiche, markierungen, pruefeUebersetzung } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
@@ -107,10 +108,13 @@ const sitzt = (v) => (karteVon(v)?.stufe ?? 0) >= SITZT;
 
 function kapitelSeite(k) {
   const n = k.vokabeln.filter(sitzt).length;
+  const verben = verbKarten(k);
   seite(k.titel, kapitel.length > 1 ? start : null,
     el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${k.vokabeln.length} sitzen`,
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / k.vokabeln.length}%` }))),
-    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze sprechen", () => saetzeSprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
+    verben.length > 0 && el("div", {}, `${verben.filter(sitzt).length} von ${verben.length} Verbformen sitzen`,
+      el("div", { class: "balken" }, el("i", { style: `width:${(100 * verben.filter(sitzt).length) / verben.length}%` }))),
+    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), verben.length > 0 && knopf("Verben üben", () => verbAuswahl(k)), knopf("Sätze sprechen", () => saetzeSprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
     k.texte.length > 0 && el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
       const b = stand.texte[t.id];
@@ -129,14 +133,14 @@ function liste(k) {
 }
 
 // ---------- Mein Fortschritt ----------
+function stufenVon(v) {
+  const n = karteVon(v)?.stufe ?? 0;
+  return el("span", { class: "stufen", role: "img", "aria-label": `${n} von ${SITZT} Tagen` }, "●".repeat(n) + "○".repeat(SITZT - n));
+}
 function fortschritt(k) {
   const nachArt = Object.fromEntries(ARTEN.map(([a]) => [a, []]));
   for (const v of k.vokabeln) nachArt[artVon(karteVon(v))].push(v);
   const sicher = nachArt.sicher.length;
-  const stufen = (v) => {
-    const n = karteVon(v)?.stufe ?? 0;
-    return el("span", { class: "stufen", role: "img", "aria-label": `${n} von ${SITZT} Tagen` }, "●".repeat(n) + "○".repeat(SITZT - n));
-  };
   const saetze = saetzeVon(k).map((s) => ({ satz: s.fr, beste: stand.uebersetzt[s.id]?.beste ?? null }));
   const geuebt = saetze.filter((s) => s.beste != null).sort((a, b) => a.beste - b.beste);
   const ganz = geuebt.filter((s) => s.beste === 100).length;
@@ -167,11 +171,12 @@ function fortschritt(k) {
       return el("div", {}, `${g}: ${n} von ${alle.length} sicher`,
         el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / alle.length}%` })));
     }),
+    ...verbFortschritt(k),
     el("h3", {}, "Sätze auf Französisch"),
     el("p", {}, `${geuebt.length} von ${saetze.length} Sätzen geübt, ${ganz} davon richtig übersetzt`),
     el("div", { class: "balken dick" }, el("i", { class: "sicher", style: `width:${(100 * ganz) / saetze.length}%` }),
       el("i", { class: "arbeit", style: `width:${(100 * (geuebt.length - ganz)) / saetze.length}%` })),
-    el("p", { class: "klein" }, "Es zählt das beste Ergebnis, bevor die Lösung zu sehen war. Für „Das kann ich sicher“ zählen nur die Vokabeln."),
+    el("p", { class: "klein" }, "Es zählt das beste Ergebnis, bevor die Lösung zu sehen war. Für „Das kann ich sicher“ oben zählen nur die Vokabeln."),
     geuebt.length > 0 && el("details", {}, el("summary", {}, `Geübte Sätze (${geuebt.length})`),
       el("div", { class: "liste" }, ...geuebt.map((s) => el("div", { class: "eintrag" },
         el("span", { lang: "fr" }, s.satz), el("small", {}, `${s.beste}\u00a0%`))))),
@@ -181,7 +186,22 @@ function fortschritt(k) {
       el("summary", {}, `${name} (${nachArt[a].length})`),
       nachArt[a].length ? el("div", { class: "liste" }, ...nachArt[a].map((v) => el("div", { class: "eintrag" },
         el("span", {}, el("span", { lang: "fr" }, v.fr), el("br"), el("small", {}, v.de)),
-        stufen(v)))) : el("p", {}, "Hier ist gerade kein Wort."))));
+        stufenVon(v)))) : el("p", {}, "Hier ist gerade kein Wort."))));
+}
+
+function verbFortschritt(k) {
+  const karten = verbKarten(k);
+  if (!karten.length) return [];
+  const sicher = karten.filter(sitzt).length;
+  return [el("h3", {}, "Verbformen"),
+    el("p", {}, `${sicher} von ${karten.length} Verbformen kann ich sicher`),
+    el("div", { class: "balken dick" }, ...ARTEN.map(([a]) => el("i", { class: a, style: `width:${(100 * karten.filter((c) => artVon(karteVon(c)) === a).length) / karten.length}%` }))),
+    ...k.verben.map((v) => {
+      const seine = karten.filter((c) => c.verb === v.fr);
+      return el("details", {}, el("summary", {}, `${v.fr}: ${seine.filter(sitzt).length} von ${seine.length} sicher`),
+        el("div", { class: "liste" }, ...seine.map((c) => el("div", { class: "eintrag" },
+          el("span", {}, el("span", { lang: "fr" }, c.fr), el("br"), el("small", {}, c.zeit)), stufenVon(c)))));
+    })];
 }
 
 const dauer = (sek) => {
@@ -196,7 +216,8 @@ function protokollSeite(k) {
   const alle = eintraege.filter((t) => t.tag);
   const datum = (t) => new Date(t * 86400000).toLocaleDateString("de-DE", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
   const was = (t) => [
-    t.geuebt && `${anzahl(t.geuebt, "Vokabel", "Vokabeln")}, ${t.richtig} gleich richtig`,
+    t.geuebt > t.verben && `${anzahl(t.geuebt - t.verben, "Vokabel", "Vokabeln")}, ${t.richtig - t.verbenRichtig} gleich richtig`,
+    t.verben && `${anzahl(t.verben, "Verbform", "Verbformen")}, ${t.verbenRichtig} gleich richtig`,
     t.nochmal && anzahl(t.nochmal, "Wiederholung", "Wiederholungen"),
     t.saetze && `${anzahl(t.saetze, "Satz", "Sätze")} gesprochen`,
   ].filter(Boolean);
@@ -214,6 +235,9 @@ function protokollSeite(k) {
 }
 
 // ---------- Vokabeln üben ----------
+const wahlLeiste = (zeichne) => (werteListe, ist, setze) => el("div", { class: "wahl" }, ...werteListe.map(([w, t]) =>
+  el("button", { type: "button", "aria-pressed": String(ist(w)), onclick: () => { setze(w); sichere(); zeichne(); } }, t)));
+
 function auswahl(k) {
   const gruppen = [...new Set(k.vokabeln.map((v) => v.gruppe))];
   const e = stand.einst;
@@ -222,12 +246,11 @@ function auswahl(k) {
   if (!gewaehlt.size) gewaehlt = new Set(gruppen);
   const zeichne = () => {
     ladeSchrift().catch(() => {});
-    const wahl = (werteListe, ist, setze) => el("div", { class: "wahl" }, ...werteListe.map(([w, t]) =>
-      el("button", { type: "button", "aria-pressed": String(ist(w)), onclick: () => { setze(w); sichere(); zeichne(); } }, t)));
+    const wahl = wahlLeiste(zeichne);
     const karten = k.vokabeln.filter((v) => gewaehlt.has(v.gruppe)).map((v) => ({ v }));
     const lies = (c) => karteVon(c.v);
     const dran = runde(karten, lies, e.anzahl);
-    const los = (wahlKarten, frei) => uebe(k, wahlKarten, frei);
+    const los = (wahlKarten, frei) => uebe(k, wahlKarten, frei, auswahl);
     seite("Vokabeln üben", () => kapitelSeite(k),
       el("h3", {}, "Teile"),
       wahl(gruppen.map((g) => [g, g]), (g) => gewaehlt.has(g), (g) => {
@@ -244,13 +267,58 @@ function auswahl(k) {
   };
   zeichne();
 }
+
+// ---------- Verben üben ----------
+function verbAuswahl(k) {
+  const e = stand.einst;
+  e.anzahl ??= 12;
+  const alle = verbKarten(k);
+  const namen = k.verben.map((v) => v.fr);
+  // Gemerkt wird je Kapitel. Ist nichts gemerkt, ist alles gewählt.
+  const gemerkt = (feld, moeglich) => {
+    const da = (e[feld]?.[k.id] ?? []).filter((x) => moeglich.includes(x));
+    return new Set(da.length ? da : moeglich);
+  };
+  const verben = gemerkt("verben", namen);
+  const zeiten = gemerkt("zeiten", ZEITEN);
+  const um = (feld, menge) => (x) => {
+    if (menge.has(x) && menge.size > 1) menge.delete(x); else menge.add(x);
+    e[feld] = { ...e[feld], [k.id]: [...menge] };
+  };
+  const zeichne = () => {
+    ladeSchrift().catch(() => {});
+    const wahl = wahlLeiste(zeichne);
+    const karten = alle.filter((c) => verben.has(c.verb) && zeiten.has(c.zeit)).map((v) => ({ v }));
+    const dran = runde(karten, (c) => karteVon(c.v), e.anzahl);
+    const los = (was, frei) => uebe(k, mische(was), frei, verbAuswahl);
+    seite("Verben üben", () => kapitelSeite(k),
+      el("h3", {}, "Zeiten"), wahl(ZEITEN.map((z) => [z, z]), (z) => zeiten.has(z), um("zeiten", zeiten)),
+      el("h3", {}, "Verben"), wahl(namen.map((n) => [n, n]), (n) => verben.has(n), um("verben", verben)),
+      el("h3", {}, "Karten pro Runde"),
+      wahl([[8, "8"], [12, "12"], [20, "20"]], (w) => e.anzahl === w, (w) => { e.anzahl = w; }),
+      el("div", { class: "reihe" }, dran.length
+        ? knopf(`Runde starten (${dran.length})`, () => los(dran, false))
+        : knopf("Trotzdem üben", () => los(mische(karten).slice(0, e.anzahl), true))),
+      !dran.length && el("p", {}, "Für heute ist hier alles geschafft. Du kannst trotzdem üben, das zählt dann nicht für den Lernstand."),
+      el("p", { class: "klein" }, "Eine Form sitzt, wenn du sie an drei verschiedenen Tagen gleich beim ersten Versuch richtig hattest."),
+      el("h3", {}, "Alle Formen zum Nachsehen"),
+      el("p", { class: "klein" }, "Tippe auf eine Form, um sie zu hören."),
+      ...k.verben.map((v) => el("details", {}, el("summary", {}, `${v.fr} (${v.de})`),
+        ...ZEITEN.map((z) => el("div", {}, el("h4", {}, z),
+          el("div", { class: "liste" }, ...v.formen.filter((f) => f.zeit === z).map((f) =>
+            el("button", { type: "button", class: "eintrag", lang: "fr", onclick: () => sage(f.fr) }, el("span", {}, f.fr)))))))));
+  };
+  zeichne();
+}
+
 function mische(a) {
   a = [...a];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
 
-function uebe(k, karten, frei) {
+// auswahlSeite: wohin es nach der Runde zurückgeht.
+function uebe(k, karten, frei, auswahlSeite) {
   const stapel = karten.map((c) => ({ ...c, erster: true }));
   const gesamt = stapel.length;
   let geschafft = 0;
@@ -260,14 +328,15 @@ function uebe(k, karten, frei) {
     const c = stapel.shift();
     const frage = c.v.de;
     // Gleiche Frage bei mehreren Einträgen (die Zeit): jede Vokabel gilt.
-    const gueltig = k.vokabeln.filter((v) => v.de === frage).map((v) => v.fr);
+    // Verbformen bringen ihre Lösungen selbst mit.
+    const gueltig = c.v.gueltig ?? k.vokabeln.filter((v) => v.de === frage).map((v) => v.fr);
     const ausgabe = el("div", { "aria-live": "polite" });
-    const gut = () => gueltig.join("; ");
+    const gut = () => (c.v.gueltig ? c.v.fr : gueltig.join("; "));
     const weiter = (ok) => {
       if (c.erster && !frei) {
         const s = schluessel(c.v);
         stand.karten[s] = werte(stand.karten[s], ok);
-        stand.tage = merke(stand.tage, { geuebt: 1, richtig: ok ? 1 : 0 });
+        stand.tage = merke(stand.tage, { geuebt: 1, richtig: ok ? 1 : 0, ...(c.v.verb && { verben: 1, verbenRichtig: ok ? 1 : 0 }) });
       } else stand.tage = merke(stand.tage, { nochmal: 1 });
       sichere();
       if (ok) { geschafft++; if (c.erster) sofort++; }
@@ -278,9 +347,9 @@ function uebe(k, karten, frei) {
       ...(c.v.bspFr ? [el("p", {}, el("span", { lang: "fr" }, c.v.bspFr), el("br"), el("span", { class: "klein" }, c.v.bspDe))] : [])];
     const anhoeren = () => knopf("Anhören", () => sage(c.v.bspFr ? `${c.v.fr}. ${c.v.bspFr}` : c.v.fr), "leise");
     const eingabe = mitStift();
-    seite(`Noch ${stapel.length + 1}`, () => auswahl(k),
+    seite(`Noch ${stapel.length + 1}`, () => auswahlSeite(k),
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * geschafft) / gesamt}%` })),
-      el("div", { class: "karte" }, el("p", { class: "klein" }, "Auf Französisch"),
+      el("div", { class: "karte" }, el("p", { class: "klein" }, c.v.klein ?? "Auf Französisch"),
         el("p", { class: "frage", lang: "de" }, frage),
         c.v.hinweis && el("p", { class: "klein" }, c.v.hinweis), eingabe.teil, ausgabe));
     uebt = true;
@@ -308,7 +377,7 @@ function uebe(k, karten, frei) {
           reihe.querySelectorAll("button").forEach((b) => { b.disabled = true; });
           ausgabe.replaceChildren(el("p", { class: "urteil" }, "Ich lese …"));
           let e;
-          try { e = await liesSchrift(feld.striche(), gueltig); }
+          try { e = await liesSchrift(feld.striche(), gueltig, c.v.gegen); }
           catch { e = { ok: false }; }
           if (!teil.isConnected) return;
           if (e.ok) return aufloesen(true);
@@ -318,7 +387,7 @@ function uebe(k, karten, frei) {
           ausgabe.replaceChildren(
             ...(e.text == null ? [el("p", {}, "Ich kann deine Schrift gerade nicht prüfen.")] : [
               el("p", {}, "Ich lese: ", el("b", { lang: "fr" }, `„${e.text}“`)),
-              el("p", {}, "Das erkenne ich nicht sicher als richtig. Prüfe Artikel, Akzente und jeden Buchstaben.")]),
+              el("p", {}, "Das erkenne ich nicht sicher als richtig. " + (c.v.verb ? "Prüfe Person, Endung und Akzente." : "Prüfe Artikel, Akzente und jeden Buchstaben."))]),
             el("div", { class: "reihe" }, knopf("Nochmal schreiben", () => { ausgabe.replaceChildren(); schreiben(2); }),
               knopf("Lösung zeigen", () => aufloesen(false), "leise")));
         });
@@ -337,7 +406,7 @@ function uebe(k, karten, frei) {
         el("button", { type: "button", onpointerdown: (ev) => ev.preventDefault(), onclick: () => {
           feld.setRangeText(z, feld.selectionStart, feld.selectionEnd, "end"); feld.focus();
         } }, z)));
-      const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(feld.value, gueltig, "fr")); } },
+      const form = el("form", { class: "schreiben", onsubmit: (ev) => { ev.preventDefault(); zeige(pruefe(c.v.verb ? einPronomen(feld.value, c.v) : feld.value, gueltig, "fr")); } },
         feld, tasten, el("div", { class: "reihe" },
           el("button", { type: "submit" }, "Prüfen"), knopf("Weiß ich nicht", () => zeige("falsch"), "leise")));
       function zeige(urteil) {
@@ -363,7 +432,7 @@ function uebe(k, karten, frei) {
   const ende = () => seite("Runde geschafft", () => kapitelSeite(k),
     el("div", { class: "karte" }, el("h2", {}, "Geschafft!"),
       el("p", {}, `${sofort} von ${gesamt} wusstest du gleich beim ersten Versuch.`),
-      el("div", { class: "reihe" }, knopf("Noch eine Runde", () => auswahl(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Zum Kapitel", () => kapitelSeite(k), "leise"))));
+      el("div", { class: "reihe" }, knopf("Noch eine Runde", () => auswahlSeite(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Zum Kapitel", () => kapitelSeite(k), "leise"))));
   naechste();
 }
 
