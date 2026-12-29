@@ -1,6 +1,6 @@
 import { pruefe, werte, runde, SITZT, tag } from "./abfrage.js";
-import { ARTEN, artVon, merke, letzteTage, protokoll, uebungszeit, merkeSatz, satzStand } from "./fortschritt.js";
-import { vergleiche, markierungen } from "./vergleich.js";
+import { ARTEN, artVon, merke, letzteTage, protokoll, uebungszeit, merkeSatz, saetzeVon, satzRunde } from "./fortschritt.js";
+import { vergleiche, markierungen, pruefeUebersetzung } from "./vergleich.js";
 import { hoere, beende, ladeModell, modellBereit, modellGespeichert, weckeTon, kannHoeren } from "./hoeren.js";
 import { oeffne } from "./tresor.js";
 import { schreibfeld } from "./schrift.js";
@@ -24,7 +24,7 @@ function el(name, eig = {}, ...kinder) {
 const knopf = (text, tun, klasse = "") => el("button", { type: "button", class: klasse, onclick: tun }, text);
 
 const SCHLUESSEL = "vokabeln.v1";
-const LEER = () => ({ karten: {}, saetze: {}, texte: {}, tage: {}, einst: {} });
+const LEER = () => ({ karten: {}, uebersetzt: {}, texte: {}, tage: {}, einst: {} });
 function ladeStand() {
   try { return { ...LEER(), ...JSON.parse(localStorage.getItem(SCHLUESSEL)) }; }
   catch { return LEER(); }
@@ -110,7 +110,7 @@ function kapitelSeite(k) {
   seite(k.titel, kapitel.length > 1 ? start : null,
     el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${k.vokabeln.length} sitzen`,
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / k.vokabeln.length}%` }))),
-    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze nachsprechen", () => nachsprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
+    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), knopf("Sätze sprechen", () => saetzeSprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
     k.texte.length > 0 && el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
       const b = stand.texte[t.id];
@@ -137,7 +137,7 @@ function fortschritt(k) {
     const n = karteVon(v)?.stufe ?? 0;
     return el("span", { class: "stufen", role: "img", "aria-label": `${n} von ${SITZT} Tagen` }, "●".repeat(n) + "○".repeat(SITZT - n));
   };
-  const saetze = satzStand(k.vokabeln, stand.saetze);
+  const saetze = saetzeVon(k).map((s) => ({ satz: s.fr, beste: stand.uebersetzt[s.id]?.beste ?? null }));
   const geuebt = saetze.filter((s) => s.beste != null).sort((a, b) => a.beste - b.beste);
   const ganz = geuebt.filter((s) => s.beste === 100).length;
   const gruppen = [...new Set(k.vokabeln.map((v) => v.gruppe))];
@@ -167,12 +167,12 @@ function fortschritt(k) {
       return el("div", {}, `${g}: ${n} von ${alle.length} sicher`,
         el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / alle.length}%` })));
     }),
-    el("h3", {}, "Sätze nachgesprochen"),
-    el("p", {}, `${geuebt.length} von ${saetze.length} Sätzen nachgesprochen, ${ganz} davon vollständig erkannt`),
+    el("h3", {}, "Sätze auf Französisch"),
+    el("p", {}, `${geuebt.length} von ${saetze.length} Sätzen geübt, ${ganz} davon richtig übersetzt`),
     el("div", { class: "balken dick" }, el("i", { class: "sicher", style: `width:${(100 * ganz) / saetze.length}%` }),
       el("i", { class: "arbeit", style: `width:${(100 * (geuebt.length - ganz)) / saetze.length}%` })),
-    el("p", { class: "klein" }, "Es zählt das beste Ergebnis. Die Sätze zählen nicht für „Das kann ich sicher“, weil sie vorgelesen werden."),
-    geuebt.length > 0 && el("details", {}, el("summary", {}, `Nachgesprochene Sätze (${geuebt.length})`),
+    el("p", { class: "klein" }, "Es zählt das beste Ergebnis, bevor die Lösung zu sehen war. Für „Das kann ich sicher“ zählen nur die Vokabeln."),
+    geuebt.length > 0 && el("details", {}, el("summary", {}, `Geübte Sätze (${geuebt.length})`),
       el("div", { class: "liste" }, ...geuebt.map((s) => el("div", { class: "eintrag" },
         el("span", { lang: "fr" }, s.satz), el("small", {}, `${s.beste}\u00a0%`))))),
     el("h3", {}, "Alle Wörter"),
@@ -400,20 +400,14 @@ function textSeite(k, t) {
 }
 
 
-// Sätze mit den Vokabeln: hören, nachsprechen, prüfen. Lange nicht geübte kommen zuerst.
-function nachsprechen(k) {
+// Sätze zu den Vokabeln: Der deutsche Satz steht da, gesprochen wird auf Französisch.
+function saetzeSprechen(k) {
   const gruppen = (stand.einst.teile?.[k.id] ?? []).filter((g) => k.vokabeln.some((v) => v.gruppe === g));
-  const dabei = (v) => !gruppen.length || gruppen.includes(v.gruppe);
-  const gesehen = new Set();
-  const alle = k.vokabeln.filter(dabei).map((v) => ({ v, s: v.bspFr ?? v.satz }))
-    .filter(({ s }) => s && !gesehen.has(s) && gesehen.add(s));
-  const zuletzt = ({ v }) => stand.saetze[v.id]?.tag ?? 0;
-  const auswahlSaetze = alle.sort((a, b) => zuletzt(a) - zuletzt(b)).slice(0, 10)
-    .map(({ v, s }) => ({ s, id: v.id, oben: `${v.fr} = ${v.de}`, unten: v.bspDe }));
-  sprechen(auswahlSaetze, {
-    namen: k.namen, zurueck: () => kapitelSeite(k), vorsprechen: true,
-    ergebnis: (satz, prozent) => { stand.saetze[satz.id] = merkeSatz(stand.saetze[satz.id], prozent); sichere(); },
-    fertig: el("div", { class: "reihe" }, knopf("Noch eine Runde", () => nachsprechen(k)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise")),
+  const alle = saetzeVon(k).filter((s) => !gruppen.length || gruppen.includes(s.gruppe));
+  sprechen(satzRunde(alle, stand.uebersetzt).map((s) => ({ ...s, s: s.fr })), {
+    namen: k.namen, zurueck: () => kapitelSeite(k), uebersetzen: true,
+    ergebnis: (satz, prozent) => { stand.uebersetzt[satz.id] = merkeSatz(stand.uebersetzt[satz.id], prozent); sichere(); },
+    fertig: el("div", { class: "reihe" }, knopf("Noch eine Runde", () => saetzeSprechen(k)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise")),
   });
 }
 function textLesen(k, t) {
@@ -425,20 +419,63 @@ function textLesen(k, t) {
 }
 
 const markiert = (satz, worte) => markierungen(satz, worte).flatMap((m) => [el("span", { class: m.art }, m.text), " "]);
-function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesamt, fertig }) {
+// Mit uebersetzen steht nur der deutsche Satz da. Die Lösung kommt erst, wenn der Satz richtig war,
+// nach zwei falschen Versuchen oder auf Wunsch. Was danach gesprochen wird, zählt nicht mehr.
+const VERSUCHE = 2;
+function sprechen(saetze, { namen, zurueck, uebersetzen = false, ergebnis, gesamt, fertig }) {
+  const gesamtzahl = saetze.length;
+  let richtige = 0;
   const beste = new Array(saetze.length).fill(null);
   const zeige = (i) => {
     if (i >= saetze.length) return ende();
     const satz = saetze[i];
-    const { s, oben, unten } = satz;
+    const { s, oben } = satz;
     const aus = el("div", { "aria-live": "polite" });
+    let offen = !uebersetzen;
+    let versuche = 0;
+    const zaehle = (prozent) => { if (!satz.nochmal) ergebnis?.(satz, prozent); };
+    const loese = (richtig) => {
+      offen = true;
+      if (richtig && !satz.nochmal) richtige++;
+      if (!richtig && !satz.nochmal) saetze.push({ ...satz, nochmal: true });
+      loesung.replaceChildren(el("p", { class: "gross", lang: "fr" }, s));
+      gesperrt.forEach((b) => { b.hidden = false; });
+      zeigen.hidden = true;
+      los.textContent = "Nachsprechen";
+      weiter.textContent = i + 1 < saetze.length ? "Nächster Satz" : "Fertig";
+    };
+    const pruefeDeutsch = (text) => {
+      const r = pruefeUebersetzung(satz, text, namen);
+      versuche++;
+      regung();
+      if (versuche === 1) { stand.tage = merke(stand.tage, satz.nochmal ? { nochmal: 1 } : { saetze: 1 }); sichere(); }
+      zaehle(r.ok ? 100 : Math.min(99, r.prozent));
+      const verstanden = el("p", { class: "klein" }, "Verstanden: ", el("span", { lang: "fr" }, text));
+      if (r.ok) {
+        loese(true);
+        const anders = r.fr !== s && el("p", { class: "klein" }, "Deine Fassung ist auch richtig. Oben steht die Lösung der App.");
+        return aus.replaceChildren(...[el("p", { class: "urteil gut" }, "Richtig!"), verstanden, anders].filter(Boolean));
+      }
+      const wieviel = `Noch nicht richtig: ${r.treffer} von ${r.worte.length} Wörtern passen${r.zuviel ? `, ${r.zuviel} ${r.zuviel === 1 ? "Wort ist" : "Wörter sind"} zu viel` : ""}.`;
+      if (versuche < VERSUCHE) {
+        return aus.replaceChildren(el("p", { class: "urteil schlecht" }, wieviel), verstanden,
+          el("p", { class: "klein" }, "Versuch es noch einmal. Manchmal versteht das iPad auch etwas falsch."));
+      }
+      loese(false);
+      aus.replaceChildren(el("p", { class: "urteil schlecht" }, wieviel), el("p", { lang: "fr" }, ...markiert(r.fr, r.worte)), verstanden,
+        el("p", { class: "klein" }, "Hör dir den Satz an und sprich ihn nach. Er kommt am Ende noch einmal."));
+    };
     const pruefen = (text) => {
+      if (!offen) return pruefeDeutsch(text);
       const r = vergleiche(s, text, namen);
+      if (uebersetzen) return zeigeVergleich(r, text);
       const alt = beste[i];
       if (!alt || r.treffer > alt.treffer) beste[i] = { treffer: r.treffer, von: r.worte.length };
       regung();
       if (!alt) { stand.tage = merke(stand.tage, { saetze: 1 }); sichere(); }
-      ergebnis?.(satz, Math.round((100 * beste[i].treffer) / beste[i].von));
+      zeigeVergleich(r, text);
+    };
+    const zeigeVergleich = (r, text) => {
       const alles = r.treffer === r.worte.length;
       aus.replaceChildren(
         el("p", { class: `urteil ${alles ? "gut" : "schlecht"}` }, alles ? "Super, alle Wörter erkannt!" : `${r.treffer} von ${r.worte.length} Wörtern erkannt`),
@@ -447,12 +484,23 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
         ...(alles ? [] : [el("p", { class: "klein" }, "Sprich den Satz noch einmal. Manchmal versteht das iPad auch etwas falsch.")]));
     };
 
-    const los = knopf(vorsprechen ? "Hören und nachsprechen" : "Jetzt lesen", () => { weckeTon(); runde(); });
+    const los = knopf(uebersetzen ? "Auf Französisch sprechen" : "Jetzt lesen", () => { weckeTon(); runde(); });
     const gesperrt = [
-      knopf(vorsprechen ? "Nur hören" : "Vorlesen", () => sage(s), "leise"),
+      knopf(uebersetzen ? "Anhören" : "Vorlesen", () => sage(s), "leise"),
       knopf("Langsam hören", () => { still(); sprich(s, 0.6); }, "leise"),
     ];
-    const sperre = (an) => [los, ...gesperrt].forEach((k) => { k.disabled = an; });
+    const zeigen = knopf("Lösung zeigen", () => {
+      if (!versuche) zaehle(0);
+      loese(false);
+      aus.replaceChildren(el("p", { class: "klein" }, "Hör dir den Satz an und sprich ihn nach. Er kommt am Ende noch einmal."));
+    }, "leise");
+    const loesung = el("div", {});
+    const weiter = knopf(i + 1 < saetze.length || uebersetzen ? "Nächster Satz" : "Fertig", () => {
+      if (!offen) { if (!versuche) zaehle(0); loese(false); }
+      zeige(i + 1);
+    }, "leise");
+    if (uebersetzen) gesperrt.forEach((b) => { b.hidden = true; });
+    const sperre = (an) => [los, zeigen, ...gesperrt].forEach((k) => { k.disabled = an; });
     const da = () => los.isConnected;
     const melde = (...t) => aus.replaceChildren(el("p", { class: "urteil" }, ...t));
     async function runde() {
@@ -467,18 +515,14 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
         return aus.replaceChildren(el("p", {}, "Die Spracherkennung konnte nicht geladen werden. Ist das iPad online?"), el("p", { class: "klein" }, e.message));
       }
       if (!da()) return;
-      if (vorsprechen) {
-        melde("Hör zu …");
-        await Promise.race([sprich(s), new Promise((f) => setTimeout(f, 4000 + s.length * 200))]);
-        if (!da()) return;
-      }
       const r = await hoere({
+        ruhe: offen ? undefined : 2500, // beim Übersetzen darf man kurz überlegen
         bereit: () => (da() ? aus.replaceChildren(el("p", { class: "urteil hoert" }, "Jetzt du! Ich höre zu."), el("div", { class: "reihe" }, knopf("Fertig gesprochen", beende))) : beende()),
         rechnet: () => da() && melde("Einen Moment …"),
       });
       if (!da()) return;
       sperre(false);
-      los.textContent = "Nochmal";
+      if (!uebersetzen || !offen) los.textContent = "Nochmal";
       if (r.text) return pruefen(r.text);
       const text = {
         mikrofon: "Das Mikrofon ist nicht freigegeben. Bitte erlaube es und versuch es noch einmal.",
@@ -494,18 +538,17 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
       el("p", { class: "klein" }, "Tippe in das Feld, stelle die Tastatur auf Französisch, tippe auf ihr Mikrofon und sprich den Satz."),
       feld, el("div", { class: "reihe" }, knopf("Prüfen", () => feld.value.trim() && pruefen(feld.value)),
         knopf("Leeren", () => { feld.value = ""; }, "leise")));
-    seite(`Satz ${i + 1} von ${saetze.length}`, zurueck,
-      el("div", { class: "karte" }, oben && el("p", { class: "klein" }, oben), el("p", { class: "gross", lang: "fr" }, s),
-        unten && el("p", { class: "klein" }, unten),
-        el("div", { class: "reihe" }, kannHoeren && los, ...gesperrt), aus,
-        el("div", { class: "reihe" }, knopf(i + 1 < saetze.length ? "Nächster Satz" : "Fertig", () => zeige(i + 1), "leise")), ersatz));
+    seite(satz.nochmal ? `Wiederholung ${i + 1 - gesamtzahl} von ${saetze.length - gesamtzahl}` : `Satz ${i + 1} von ${gesamtzahl}`, zurueck,
+      el("div", { class: "karte" }, (uebersetzen || oben) && el("p", { class: "klein" }, uebersetzen ? "Sag es auf Französisch" : oben),
+        uebersetzen ? el("p", { class: "gross", lang: "de" }, satz.de) : el("p", { class: "gross", lang: "fr" }, s), loesung,
+        el("div", { class: "reihe" }, kannHoeren && los, ...gesperrt, uebersetzen && zeigen), aus,
+        el("div", { class: "reihe" }, weiter), ersatz));
     uebt = true;
     if (kannHoeren && !modellBereit()) {
       modellGespeichert().then((ja) => {
         if (!ja && da() && !aus.childNodes.length) aus.append(el("p", { class: "klein" }, "Beim ersten Mal lädt die App die Spracherkennung (rund 150 MB). Am besten im WLAN."));
       });
     }
-    if (vorsprechen && kannHoeren && i > 0 && modellBereit()) { weckeTon(); runde(); }
   };
   const ende = () => {
     const gelesen = beste.filter(Boolean);
@@ -513,7 +556,7 @@ function sprechen(saetze, { namen, zurueck, vorsprechen = false, ergebnis, gesam
     const prozent = gelesen.length ? Math.round((100 * summe("treffer")) / summe("von")) : null;
     if (prozent != null) gesamt?.(prozent);
     seite("Geschafft", zurueck, el("div", { class: "karte" }, el("h2", {}, "Fertig!"),
-      el("p", {}, prozent == null ? "Du hast keinen Satz prüfen lassen." : `Du hast ${gelesen.length} von ${saetze.length} Sätzen prüfen lassen. ${prozent} % der Wörter wurden erkannt.`),
+      el("p", {}, uebersetzen ? `${richtige} von ${gesamtzahl} Sätzen hast du richtig auf Französisch gesagt.` : prozent == null ? "Du hast keinen Satz prüfen lassen." : `Du hast ${gelesen.length} von ${saetze.length} Sätzen prüfen lassen. ${prozent} % der Wörter wurden erkannt.`),
       fertig));
   };
   zeige(0);

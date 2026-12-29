@@ -56,16 +56,12 @@ export function merkeSatz(alt, prozent, heute = tag()) {
   return { prozent, beste: Math.max(prozent, alt?.beste ?? alt?.prozent ?? 0), tag: heute };
 }
 
-// Mehrere Vokabeln können denselben Satz haben: Er zählt einmal, mit seinem besten Ergebnis.
-export function satzStand(vokabeln, staende) {
-  const aus = new Map();
-  for (const v of vokabeln) {
-    const satz = v.bspFr ?? v.satz;
-    if (!satz) continue;
-    const s = staende[v.id];
-    const bisher = aus.get(satz) ?? null;
-    const beste = s && (s.beste ?? s.prozent);
-    aus.set(satz, s ? Math.max(bisher ?? 0, beste) : bisher);
-  }
-  return [...aus].map(([satz, beste]) => ({ satz, beste }));
+// Alle Sätze eines Kapitels mit dem Teil, zu dem sie gehören.
+export const saetzeVon = (kapitel) => kapitel.vokabeln.flatMap((v) => (v.saetze ?? []).map((s) => ({ ...s, gruppe: v.gruppe })));
+
+// Zuerst Sätze, die noch nicht richtig waren, darunter die am längsten nicht geübten.
+export function satzRunde(saetze, staende, anzahl = 10) {
+  const fertig = (s) => (staende[s.id]?.beste === 100 ? 1 : 0);
+  const zuletzt = (s) => staende[s.id]?.tag ?? 0;
+  return [...saetze].sort((a, b) => fertig(a) - fertig(b) || zuletzt(a) - zuletzt(b)).slice(0, anzahl);
 }

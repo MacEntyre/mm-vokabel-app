@@ -67,7 +67,7 @@ export const beende = () => laeuft?.();
 
 // Nimmt auf, bis nach dem Sprechen Stille ist, beende() gerufen wird oder die Zeit um ist.
 // Liefert { text } oder { fehler: "mikrofon" | "stumm" | "technik", meldung }.
-export async function hoere({ bereit, rechnet }) {
+export async function hoere({ bereit, rechnet, ruhe = RUHE }) {
   beende();
   let strom;
   try { strom = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } }); }
@@ -98,7 +98,7 @@ export async function hoere({ bereit, rechnet }) {
       const pegel = Math.sqrt(puffer.reduce((a, x) => a + x * x, 0) / puffer.length);
       if (pegel > 0) grund = Math.min(grund * 1.01, pegel);
       if (pegel > Math.max(0.01, grund * 3)) { gesprochen += 50; zuletzt = jetzt; }
-      if (gesprochen >= 200 && jetzt - zuletzt > RUHE) stopp();
+      if (gesprochen >= 200 && jetzt - zuletzt > ruhe) stopp();
     }, 50);
 
     await zuEnde;

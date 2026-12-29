@@ -14,6 +14,7 @@ export function woerter(text) {
     .toLowerCase()
     .replace(/[’`´]/g, "'")
     .replace(/œ/g, "oe")
+    .replace(/\(e\)/g, "")
     .replace(/(\d)\s(\d{3})\b/g, "$1$2")
     .replace(/[^\p{L}\p{N}']+/gu, " ")
     .replace(/'/g, "' ")
@@ -23,7 +24,7 @@ export function woerter(text) {
 }
 
 // Gleich klingende Endungen (parlait/parlaient, ami/amis) zählen als richtig gelesen.
-const KURZ = { à: "a", où: "ou", là: "la" };
+const KURZ = { à: "a", où: "ou", là: "la", ça: "sa", clef: "clé", parcours: "parkour" };
 function klang(w) {
   if (KURZ[w]) return KURZ[w];
   if (w.length < 3) return w;
@@ -66,7 +67,7 @@ export function vergleiche(original, gelesen, namen = []) {
       i++;
       j++;
     } else if (j >= b.length || (i < a.length && l[i + 1][j] >= l[i][j + 1])) {
-      worte.push({ wort: a[i], ok: eigen.has(a[i]) });
+      worte.push({ wort: a[i], ok: eigen.has(a[i]), name: eigen.has(a[i]) });
       i++;
     } else {
       zusaetzlich.push(b[j++]);
@@ -82,4 +83,17 @@ export function markierungen(original, worte) {
     const teil = worte.slice(n, (n += woerter(text).length));
     return { text, art: teil.every((w) => w.ok) ? "" : "fehlt" };
   });
+}
+
+// Prüft eine gesprochene Übersetzung. Es zählt die Fassung, die am besten passt.
+// Anders als beim Vorlesen sind auch zusätzliche Wörter ein Fehler, Fülllaute ausgenommen.
+const FUELL = new Set(["euh", "heu", "hm", "ah", "ben"]);
+export function pruefeUebersetzung(satz, text, namen = []) {
+  return [satz.fr, ...(satz.auch ?? [])].map((fr) => {
+    const { worte, treffer, zusaetzlich } = vergleiche(fr, text, namen);
+    // Ein falsch verstandener Name taucht als ein oder zwei fremde Wörter auf.
+    const verhoert = 2 * worte.filter((w) => w.name).length;
+    const zuviel = Math.max(0, zusaetzlich.filter((w) => !FUELL.has(w)).length - verhoert);
+    return { fr, worte, treffer, zuviel, ok: treffer === worte.length && !zuviel, prozent: Math.floor((100 * treffer) / (worte.length + zuviel)) };
+  }).reduce((a, b) => (b.prozent > a.prozent ? b : a));
 }
