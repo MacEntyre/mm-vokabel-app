@@ -76,6 +76,15 @@ function sprich(text, tempo) {
   });
 }
 const sage = (text) => { still(); return sprich(text); };
+// Safari spricht erst, nachdem einmal direkt bei einem Fingertipp gesprochen wurde.
+let stimmeWach = false;
+function weckeStimme() {
+  if (stimmeWach || !synth) return;
+  stimmeWach = true;
+  const leise = new SpeechSynthesisUtterance(" ");
+  leise.volume = 0;
+  synth.speak(leise);
+}
 
 // ---------- Seiten ----------
 let kapitel = [];
@@ -512,8 +521,14 @@ function sprechen(saetze, { namen, zurueck, uebersetzen = false, ergebnis, gesam
       loesung.replaceChildren(el("p", { class: "gross", lang: "fr" }, s));
       gesperrt.forEach((b) => { b.hidden = false; });
       zeigen.hidden = true;
+      sprichVor();
       los.textContent = "Nachsprechen";
       weiter.textContent = i + 1 < saetze.length ? "Nächster Satz" : "Fertig";
+    };
+    // Spricht die Lösung einmal vor. Die kurze Pause gibt den Ton nach der Aufnahme wieder frei.
+    const sprichVor = () => {
+      const meiner = lauf;
+      setTimeout(() => { if (da() && meiner === lauf) sage(s); }, 300);
     };
     const pruefeDeutsch = (text) => {
       const r = pruefeUebersetzung(satz, text, namen);
@@ -534,7 +549,7 @@ function sprechen(saetze, { namen, zurueck, uebersetzen = false, ergebnis, gesam
       }
       loese(false);
       aus.replaceChildren(el("p", { class: "urteil schlecht" }, wieviel), el("p", { lang: "fr" }, ...markiert(r.fr, r.worte)), verstanden,
-        el("p", { class: "klein" }, "Hör dir den Satz an und sprich ihn nach. Er kommt am Ende noch einmal."));
+        el("p", { class: "klein" }, "Hör zu und sprich den Satz nach. Er kommt am Ende noch einmal."));
     };
     const pruefen = (text) => {
       if (!offen) return pruefeDeutsch(text);
@@ -555,7 +570,7 @@ function sprechen(saetze, { namen, zurueck, uebersetzen = false, ergebnis, gesam
         ...(alles ? [] : [el("p", { class: "klein" }, "Sprich den Satz noch einmal. Manchmal versteht das iPad auch etwas falsch.")]));
     };
 
-    const los = knopf(uebersetzen ? "Auf Französisch sprechen" : "Jetzt lesen", () => { weckeTon(); runde(); });
+    const los = knopf(uebersetzen ? "Auf Französisch sprechen" : "Jetzt lesen", () => { weckeTon(); weckeStimme(); runde(); });
     const gesperrt = [
       knopf(uebersetzen ? "Anhören" : "Vorlesen", () => sage(s), "leise"),
       knopf("Langsam hören", () => { still(); sprich(s, 0.6); }, "leise"),
@@ -563,7 +578,7 @@ function sprechen(saetze, { namen, zurueck, uebersetzen = false, ergebnis, gesam
     const zeigen = knopf("Lösung zeigen", () => {
       if (!versuche) zaehle(0);
       loese(false);
-      aus.replaceChildren(el("p", { class: "klein" }, "Hör dir den Satz an und sprich ihn nach. Er kommt am Ende noch einmal."));
+      aus.replaceChildren(el("p", { class: "klein" }, "Hör zu und sprich den Satz nach. Er kommt am Ende noch einmal."));
     }, "leise");
     const loesung = el("div", {});
     const weiter = knopf(i + 1 < saetze.length || uebersetzen ? "Nächster Satz" : "Fertig", () => {
