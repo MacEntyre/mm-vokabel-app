@@ -403,8 +403,10 @@ function textSeite(k, t) {
 // Sätze zu den Vokabeln: Der deutsche Satz steht da, gesprochen wird auf Französisch.
 function saetzeSprechen(k) {
   const gruppen = (stand.einst.teile?.[k.id] ?? []).filter((g) => k.vokabeln.some((v) => v.gruppe === g));
-  const alle = saetzeVon(k).filter((s) => !gruppen.length || gruppen.includes(s.gruppe));
-  sprechen(satzRunde(alle, stand.uebersetzt).map((s) => ({ ...s, s: s.fr })), {
+  const alle = saetzeVon(k);
+  const gewaehlt = alle.filter((s) => gruppen.includes(s.gruppe));
+  // Manche Teile (Wiederholung) haben keine Sätze, dann kommen alle dran.
+  sprechen(satzRunde(gewaehlt.length ? gewaehlt : alle, stand.uebersetzt).map((s) => ({ ...s, s: s.fr })), {
     namen: k.namen, zurueck: () => kapitelSeite(k), uebersetzen: true,
     ergebnis: (satz, prozent) => { stand.uebersetzt[satz.id] = merkeSatz(stand.uebersetzt[satz.id], prozent); sichere(); },
     fertig: el("div", { class: "reihe" }, knopf("Noch eine Runde", () => saetzeSprechen(k)), knopf("Zum Kapitel", () => kapitelSeite(k), "leise")),
