@@ -15,7 +15,7 @@ export const modellBereit = () => geladen?.fertig === true;
 export async function modellGespeichert() {
   try {
     const c = await caches.open("sprachmodell-1");
-    const plan = await c.match(new URL("./modell/modell.json", import.meta.url).href);
+    const plan = await c.match(new URL("../modell/modell.json", import.meta.url).href);
     return Boolean(plan) && (await c.keys()).length > (await plan.json()).teile.length;
   } catch { return false; }
 }

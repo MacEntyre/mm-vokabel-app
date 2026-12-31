@@ -9,12 +9,31 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
-<link rel="stylesheet" href="style.css">
 <title>Vokabeln</title>
+<style>
+:root{color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6f7;color:#17324d;font:19px/1.5 system-ui,-apple-system,sans-serif}
+header{background:#17324d;color:#fff;padding:calc(env(safe-area-inset-top) + 16px) 18px 16px}
+h1{font-size:1.15rem;margin:0}
+main{max-width:760px;margin:0 auto;padding:28px 18px calc(env(safe-area-inset-bottom) + 28px)}
+h2{font-size:1.35rem;margin:0 0 18px}
+nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px}
+a{display:flex;align-items:center;gap:18px;padding:18px;border:1px solid #cfdae0;border-radius:14px;background:#fff;color:inherit;font-size:1.3rem;font-weight:600;text-decoration:none;touch-action:manipulation}
+a:active{background:#e8eff3}
+a:focus-visible{outline:3px solid #f0a51b;outline-offset:2px}
+img{width:84px;height:84px;border-radius:18px}
+</style>
 </head>
 <body>
-<header><button id="zurueck" hidden>Zurück</button><h1 id="titel">Vokabeln</h1><button id="einst" aria-label="Einstellungen">Einstellungen</button></header>
-<main id="inhalt"></main>
-<script type="module" src="app.js"></script>
+<header><h1>Vokabeln</h1></header>
+<main>
+<h2>Welche Sprache?</h2>
+<nav>
+<a href="franzoesisch/"><img src="symbole/franzoesisch.png" alt="">Französisch</a>
+<a href="englisch/"><img src="symbole/englisch.png" alt="">Englisch</a>
+</nav>
+</main>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body>
 </html>

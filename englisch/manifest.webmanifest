@@ -1,1 +1,1 @@
-{"name":"Englisch","short_name":"Englisch","lang":"de","start_url":"./","scope":"./","display":"standalone","background_color":"#f3f6f7","theme_color":"#5b1f35","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}
+{"name":"Englisch","short_name":"Englisch","lang":"de","start_url":"./","scope":"../","display":"standalone","background_color":"#f3f6f7","theme_color":"#5b1f35","icons":[{"src":"icon.png","sizes":"512x512","type":"image/png"}]}

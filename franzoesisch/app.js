@@ -102,9 +102,11 @@ function seite(titel, zurueck, ...inhalt) {
 $("zurueck").onclick = () => zurueckZu?.();
 $("einst").onclick = () => kapitel.length && einstellungen();
 
+// Zur Sprachauswahl eine Ebene höher.
+const zurAuswahl = () => { location.href = "../"; };
 function start() {
   if (kapitel.length === 1) return kapitelSeite(kapitel[0]);
-  seite("Vokabeln", null, el("h2", {}, "Welches Kapitel?"),
+  seite("Französisch", zurAuswahl, el("h2", {}, "Welches Kapitel?"),
     el("div", { class: "liste" }, ...kapitel.map((k) =>
       el("button", { type: "button", class: "eintrag", onclick: () => kapitelSeite(k) }, el("span", {}, k.titel),
         el("small", {}, `${k.vokabeln.filter(sitzt).length} von ${k.vokabeln.length} sitzen`)))));
@@ -118,7 +120,7 @@ const sitzt = (v) => (karteVon(v)?.stufe ?? 0) >= SITZT;
 function kapitelSeite(k) {
   const n = k.vokabeln.filter(sitzt).length;
   const verben = verbKarten(k);
-  seite(k.titel, kapitel.length > 1 ? start : null,
+  seite(k.titel, kapitel.length > 1 ? start : zurAuswahl,
     el("h2", {}, "Vokabeln"), el("div", {}, `${n} von ${k.vokabeln.length} sitzen`,
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / k.vokabeln.length}%` }))),
     verben.length > 0 && el("div", {}, `${verben.filter(sitzt).length} von ${verben.length} Verbformen sitzen`,
@@ -793,7 +795,7 @@ const PASS = "vokabeln.passwort";
 function anmelden(hinweis = "") {
   const feld = el("input", { type: "text", autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: false, "aria-label": "Passwort" });
   const m = el("p", { class: "schlecht", "aria-live": "polite" }, hinweis);
-  seite("Vokabeln", null, el("div", { class: "karte" }, el("h2", {}, "Passwort eingeben"), el("p", {}, "Das ist nur beim ersten Mal nötig."),
+  seite("Französisch", zurAuswahl, el("div", { class: "karte" }, el("h2", {}, "Passwort eingeben"), el("p", {}, "Das ist nur beim ersten Mal nötig."),
     el("form", { onsubmit: async (ev) => {
       ev.preventDefault();
       const p = feld.value.trim().toLowerCase();
@@ -804,7 +806,8 @@ function anmelden(hinweis = "") {
 }
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
-const gemerkt = localStorage.getItem(PASS);
+// Beide Sprachen haben dasselbe Passwort, es muss nur einmal eingegeben werden.
+const gemerkt = localStorage.getItem(PASS) ?? localStorage.getItem("englisch.passwort");
 if (!gemerkt) anmelden();
-else ladeKapitel(gemerkt).then((k) => { kapitel = k; start(); }).catch((e) =>
+else ladeKapitel(gemerkt).then((k) => { localStorage.setItem(PASS, gemerkt); kapitel = k; start(); }).catch((e) =>
   anmelden(e.name === "OperationError" ? "Bitte gib das Passwort noch einmal ein." : "Die Kapitel konnten nicht geladen werden. Ist das iPad online?"));

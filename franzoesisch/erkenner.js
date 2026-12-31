@@ -5,7 +5,7 @@ import { merkmale, entziffere, BAENDER } from "./merkmale.js";
 
 ort.env.wasm.numThreads = 1;
 ort.env.wasm.wasmPaths = new URL("./ort/", import.meta.url).href;
-const ORT = new URL("./modell/", import.meta.url).href;
+const ORT = new URL("../modell/", import.meta.url).href;
 const SPEICHER = "sprachmodell-1";
 
 async function hole(cache, name) {
