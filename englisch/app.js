@@ -125,7 +125,7 @@ function kapitelSeite(k) {
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / k.vokabeln.length}%` }))),
     verben.length > 0 && el("div", {}, `${verben.filter(sitzt).length} von ${verben.length} Verbformen sitzen`,
       el("div", { class: "balken" }, el("i", { style: `width:${(100 * verben.filter(sitzt).length) / verben.length}%` }))),
-    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), verben.length > 0 && knopf("Verben üben", () => verbAuswahl(k)), knopf("Sätze sprechen", () => saetzeSprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
+    el("div", { class: "reihe" }, knopf("Vokabeln üben", () => auswahl(k)), verben.length > 0 && knopf("Verben üben", () => verbAuswahl(k)), saetzeVon(k).length > 0 && knopf("Sätze sprechen", () => saetzeSprechen(k)), knopf("Mein Fortschritt", () => fortschritt(k), "leise"), knopf("Liste ansehen", () => liste(k), "leise")),
     k.texte.length > 0 && el("h3", {}, "Texte"),
     el("div", { class: "liste" }, ...k.texte.map((t) => {
       const b = stand.texte[t.id];
@@ -183,6 +183,7 @@ function fortschritt(k) {
         el("div", { class: "balken" }, el("i", { style: `width:${(100 * n) / alle.length}%` })));
     }),
     ...verbFortschritt(k),
+    ...(saetze.length ? [
     el("h3", {}, "Sätze auf Englisch"),
     el("p", {}, `${geuebt.length} von ${saetze.length} Sätzen geübt, ${ganz} davon richtig übersetzt`),
     el("div", { class: "balken dick" }, el("i", { class: "sicher", style: `width:${(100 * ganz) / saetze.length}%` }),
@@ -191,6 +192,7 @@ function fortschritt(k) {
     geuebt.length > 0 && el("details", {}, el("summary", {}, `Geübte Sätze (${geuebt.length})`),
       el("div", { class: "liste" }, ...geuebt.map((s) => el("div", { class: "eintrag" },
         el("span", { lang: "en" }, s.satz), el("small", {}, `${s.beste}\u00a0%`))))),
+    ] : []),
     el("h3", {}, "Alle Wörter"),
     el("p", { class: "klein" }, "Jeder volle Punkt steht für einen Tag, an dem das Wort gleich richtig war."),
     ...ARTEN.map(([a, name]) => el("details", { open: a === "sicher" && sicher > 0 },

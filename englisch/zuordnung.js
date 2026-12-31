@@ -8,10 +8,12 @@ const logadd = (a, b) => {
   return b === -Infinity ? a : a + Math.log1p(Math.exp(b - a));
 };
 
-// Logarithmische Wahrscheinlichkeit, dass genau dieser Text dasteht.
+// Logarithmische Wahrscheinlichkeit, dass genau dieser Text dasteht. Leerzeichen dürfen fehlen, denn
+// enge Wortabstände übersieht das Modell oft. Vor dem Apostroph sieht es gern eins (it 's).
 export function punkte({ werte, zeit, n }, text, index) {
   const y = [0];
-  for (const z of text) {
+  const luecke = index.get(" ");
+  for (const z of text.replace(/(?<=\S)'/g, " '")) {
     if (!index.has(z)) return -Infinity;
     y.push(index.get(z), 0);
   }
@@ -24,6 +26,10 @@ export function punkte({ werte, zeit, n }, text, index) {
       let p = a[i];
       if (i > 0) p = logadd(p, a[i - 1]);
       if (i > 1 && y[i] && y[i] !== y[i - 2]) p = logadd(p, a[i - 2]);
+      if (i > 3 && y[i] && y[i - 2] === luecke) {
+        p = logadd(p, a[i - 3]);
+        if (y[i] !== y[i - 4]) p = logadd(p, a[i - 4]);
+      }
       b[i] = p + werte[t * n + y[i]];
     }
     [a, b] = [b, a];
