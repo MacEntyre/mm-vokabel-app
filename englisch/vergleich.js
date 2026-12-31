@@ -104,11 +104,11 @@ export function markierungen(original, worte) {
 // Anders als beim Vorlesen sind auch zusätzliche Wörter ein Fehler, Fülllaute ausgenommen.
 const FUELL = new Set(["uh", "um", "er", "erm", "hm", "mm", "ah"]);
 export function pruefeUebersetzung(satz, text, namen = []) {
-  return [satz.en, ...(satz.auch ?? [])].map((fr) => {
-    const { worte, treffer, zusaetzlich } = vergleiche(fr, text, namen);
+  return [satz.en, ...(satz.auch ?? [])].map((en) => {
+    const { worte, treffer, zusaetzlich } = vergleiche(en, text, namen);
     // Ein falsch verstandener Name taucht als ein oder zwei fremde Wörter auf.
     const verhoert = 2 * worte.filter((w) => w.name).length;
     const zuviel = Math.max(0, zusaetzlich.filter((w) => !FUELL.has(w)).length - verhoert);
-    return { fr, worte, treffer, zuviel, ok: treffer === worte.length && !zuviel, prozent: Math.floor((100 * treffer) / (worte.length + zuviel)) };
+    return { en, worte, treffer, zuviel, ok: treffer === worte.length && !zuviel, prozent: Math.floor((100 * treffer) / (worte.length + zuviel)) };
   }).reduce((a, b) => (b.prozent > a.prozent ? b : a));
 }
